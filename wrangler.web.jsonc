@@ -31,7 +31,7 @@
     {
       "binding": "DB",
       "database_name": "freeresources-production",
-      "database_id": "REPLACE_WITH_WEB_D1_ID",
+      "database_id": "2c1471fb-24d1-4f08-b5d8-a52d43704fdc",
       "migrations_dir": "db/d1"
     }
   ],

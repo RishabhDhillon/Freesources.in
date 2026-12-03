@@ -52,7 +52,9 @@ for (const name of files) {
   const file = path.join(dir, name);
   const target = `${bucket}/${name}`;
   const command = ["wrangler", "r2", "object", "put", target, "--file", file, "--config", config];
-  if (!remote) command.push("--local");
+  // Wrangler defaults `r2 object put` to the local simulator, so the scope
+  // has to be spelled out either way.
+  command.push(remote ? "--remote" : "--local");
   try {
     // `npx.cmd` needs a shell on Windows, and a shell splits arguments on
     // spaces, so every argument is quoted (the project path contains one).
