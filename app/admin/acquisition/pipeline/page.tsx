@@ -58,7 +58,7 @@ export default async function PipelinePage({
   searchParams: Promise<{ state?: string; outcome?: string; ok?: string; error?: string }>;
 }) {
   const { state = "", outcome = "", ok, error } = await searchParams;
-  const jobs = listJobs({ state: state || undefined, outcome: outcome || undefined, limit: 150 });
+  const jobs = await listJobs({ state: state || undefined, outcome: outcome || undefined, limit: 150 });
 
   return (
     <div className="space-y-4">

@@ -12,8 +12,8 @@ export const metadata: Metadata = {
   alternates: { canonical: "/faq" },
 };
 
-export default function FaqPage() {
-  const faqs = getFaqs();
+export default async function FaqPage() {
+  const faqs = await getFaqs();
   const groups = new Map<string, typeof faqs>();
   for (const faq of faqs) {
     const list = groups.get(faq.category) ?? [];

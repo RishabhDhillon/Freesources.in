@@ -10,7 +10,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (auth.error) return auth.error;
 
   const { id } = await params;
-  const file = getContributionFile(id);
+  const file = await getContributionFile(id);
   if (!file) return fail("Contribution not found.", 404);
 
   try {

@@ -29,7 +29,7 @@ after(() => temp.cleanup());
 
 test("coverage ignores sample and draft resources and reports years", async () => {
   const { subjectCoverage, coverageSummary } = await import("../../lib/acquisition/coverage");
-  const ds = subjectCoverage("s-ds")!;
+  const ds = (await subjectCoverage("s-ds"))!;
   assert.equal(ds.verified, 3, "notes + one PYQ + one solved paper; the sample row must not count");
   assert.equal(ds.notes, 1);
   assert.equal(ds.pyq, 2, "both previous-year-papers and solved papers sit in the pyq group");
@@ -38,17 +38,17 @@ test("coverage ignores sample and draft resources and reports years", async () =
   assert.ok(ds.missing.includes("lab material"));
   assert.ok(ds.missing.includes("syllabus"));
 
-  const coa = subjectCoverage("s-coa")!;
+  const coa = (await subjectCoverage("s-coa"))!;
   assert.equal(coa.verified, 0, "a draft is not coverage");
 
-  const summary = coverageSummary();
+  const summary = await coverageSummary();
   assert.equal(summary.subjects, 2);
   assert.equal(summary.withNotes, 1);
 });
 
 test("the recommended next job targets the subject with no resources", async () => {
   const { recommendNextJob } = await import("../../lib/acquisition/coverage");
-  const next = recommendNextJob();
+  const next = await recommendNextJob();
   assert.equal(next.subject?.id, "s-coa");
   assert.equal(next.kind, "notes");
   assert.match(next.reason, /no verified resources/i);
@@ -63,7 +63,7 @@ test("pending-review jobs are counted for a subject", async () => {
   ).run();
   db.close();
   const { subjectCoverage } = await import("../../lib/acquisition/coverage");
-  const ds = subjectCoverage("s-ds")!;
+  const ds = (await subjectCoverage("s-ds"))!;
   assert.equal(ds.pending, 1);
   assert.equal(ds.verified, 3, "a waiting job does not inflate verified coverage");
 });

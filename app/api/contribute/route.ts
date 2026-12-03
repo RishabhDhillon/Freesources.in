@@ -47,26 +47,26 @@ export async function POST(request: Request) {
   const input = parsed.data;
   const fields: Record<string, string> = {};
 
-  const university = one<{ id: string; name: string }>(
+  const university = await one<{ id: string; name: string }>(
     "SELECT id, name FROM universities WHERE slug = ? AND status = 'published'",
     [input.university],
   );
   if (!university) fields.university = "Choose a valid university.";
 
-  const programme = one<{ id: string; name: string }>(
+  const programme = await one<{ id: string; name: string }>(
     "SELECT id, name FROM programmes WHERE slug = ?",
     [input.programme],
   );
   if (!programme) fields.programme = "Choose a valid programme.";
 
-  const category = one<{ id: string; name: string }>("SELECT id, name FROM categories WHERE slug = ?", [
+  const category = await one<{ id: string; name: string }>("SELECT id, name FROM categories WHERE slug = ?", [
     input.category,
   ]);
   if (!category) fields.category = "Choose a valid resource category.";
 
   let branchId: string | null = null;
   if (input.branch) {
-    const branch = one<{ id: string }>(
+    const branch = await one<{ id: string }>(
       "SELECT id FROM branches WHERE slug = ? AND status = 'published'",
       [input.branch],
     );
@@ -76,7 +76,7 @@ export async function POST(request: Request) {
 
   let collegeId: string | null = null;
   if (input.college && university) {
-    const college = one<{ id: string }>(
+    const college = await one<{ id: string }>(
       "SELECT id FROM colleges WHERE slug = ? AND university_id = ? AND status = 'published'",
       [input.college, university.id],
     );
@@ -86,7 +86,7 @@ export async function POST(request: Request) {
 
   let subjectId: string | null = null;
   if (input.subjectSlug) {
-    const subject = one<{ id: string }>(
+    const subject = await one<{ id: string }>(
       "SELECT id FROM subjects WHERE slug = ? AND status = 'published'",
       [input.subjectSlug],
     );
@@ -115,11 +115,11 @@ export async function POST(request: Request) {
   const user = await apiUser();
   const reference = publicId("FRC");
   const subjectName = input.subjectSlug
-    ? (one<{ name: string }>("SELECT name FROM subjects WHERE id = ?", [subjectId])?.name ?? input.subjectName ?? "")
+    ? ((await one<{ name: string }>("SELECT name FROM subjects WHERE id = ?", [subjectId]))?.name ?? input.subjectName ?? "")
     : (input.subjectName ?? "");
 
   try {
-    run(
+    await run(
       `INSERT INTO contributions
          (id, public_id, title, university_id, college_id, programme_id, branch_id, semester,
           subject_name, subject_code, category_id, session, description, contributor_name, email,

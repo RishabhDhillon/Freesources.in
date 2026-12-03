@@ -22,6 +22,6 @@ export async function POST(request: Request) {
   const result = await saveResourceFromForm(form, { userId: auth.user.id });
   if (!result.ok) return NextResponse.json({ error: result.message, fields: result.fields }, { status: result.status });
 
-  recordAudit(auth.user.id, "create", "resources", result.id, result.slug);
+  await recordAudit(auth.user.id, "create", "resources", result.id, result.slug);
   return ok({ id: result.id, slug: result.slug, message: "Resource saved." }, 201);
 }

@@ -19,9 +19,9 @@ import { SITE } from "@/lib/site";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const data = getResourceBySlug(slug);
+  const data = await getResourceBySlug(slug);
   if (!data) {
-    const alias = getResourceSlugAlias(slug);
+    const alias = await getResourceSlugAlias(slug);
     return alias ? { title: "Resource moved" } : { title: "Resource not found" };
   }
   const r = data.resource;
@@ -39,16 +39,16 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function ResourcePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const data = getResourceBySlug(slug);
+  const data = await getResourceBySlug(slug);
   if (!data) {
-    const alias = getResourceSlugAlias(slug);
+    const alias = await getResourceSlugAlias(slug);
     if (alias) redirect(`/resource/${alias}`);
     notFound();
   }
 
   const { resource, files, related, academicYear } = data;
   const primary = files[0];
-  recordResourceView(resource.id);
+  await recordResourceView(resource.id);
 
   const jsonLd = {
     "@context": "https://schema.org",

@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   if (parsed.error) return parsed.error;
   const { email, password } = parsed.data;
 
-  const user = one<{ id: string; email: string; name: string; role: "student" | "admin"; password_hash: string }>(
+  const user = await one<{ id: string; email: string; name: string; role: "student" | "admin"; password_hash: string }>(
     "SELECT id, email, name, role, password_hash FROM users WHERE email = ?",
     [email],
   );

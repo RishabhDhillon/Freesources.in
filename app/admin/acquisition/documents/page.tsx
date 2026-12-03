@@ -8,8 +8,8 @@ import { formatBytes, formatDate } from "@/lib/format";
 export const dynamic = "force-dynamic";
 
 export default async function DocumentsPage() {
-  const assets = listAssets(100);
-  const versions = all<{ id: string; asset_id: string; kind: string; size_bytes: number; profile: string | null }>(
+  const assets = await listAssets(100);
+  const versions = await all<{ id: string; asset_id: string; kind: string; size_bytes: number; profile: string | null }>(
     "SELECT id, asset_id, kind, size_bytes, profile FROM document_versions ORDER BY kind DESC",
   );
   const storageInfo = storageConfig();

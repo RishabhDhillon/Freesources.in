@@ -14,9 +14,9 @@ export default async function CoveragePage({
 }) {
   const { ok, error, semester } = await searchParams;
   const semesterFilter = semester ? Number(semester) : null;
-  const rows = subjectCoverageAll(Number.isFinite(semesterFilter) ? semesterFilter : null);
-  const summary = coverageSummary(Number.isFinite(semesterFilter) ? semesterFilter : null);
-  const next = recommendNextJob(Number.isFinite(semesterFilter) ? semesterFilter : null);
+  const rows = await subjectCoverageAll(Number.isFinite(semesterFilter) ? semesterFilter : null);
+  const summary = await coverageSummary(Number.isFinite(semesterFilter) ? semesterFilter : null);
+  const next = await recommendNextJob(Number.isFinite(semesterFilter) ? semesterFilter : null);
 
   const cards: [string, number][] = [
     ["Subjects tracked", summary.subjects],

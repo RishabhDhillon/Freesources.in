@@ -18,7 +18,7 @@ const GROUP_LABELS: Record<string, string> = {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const data = getSubject(slug);
+  const data = await getSubject(slug);
   if (!data) return { title: "Subject not found" };
   const s = data.subject;
   return {
@@ -39,7 +39,7 @@ export default async function SubjectPage({
 }) {
   const { slug } = await params;
   const query = await searchParams;
-  const data = getSubject(slug);
+  const data = await getSubject(slug);
   if (!data) notFound();
 
   const { subject, resources, categories } = data;

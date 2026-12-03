@@ -16,13 +16,13 @@ export async function GET(
   if (auth.error) return auth.error;
 
   const { versionId } = await params;
-  const version = one<{ storage_key: string; kind: string; asset_id: string }>(
+  const version = await one<{ storage_key: string; kind: string; asset_id: string }>(
     "SELECT storage_key, kind, asset_id FROM document_versions WHERE id = ?",
     [versionId],
   );
   if (!version) return fail("Document version not found.", 404);
 
-  const asset = one<{ original_filename: string }>(
+  const asset = await one<{ original_filename: string }>(
     "SELECT original_filename FROM document_assets WHERE id = ?",
     [version.asset_id],
   );

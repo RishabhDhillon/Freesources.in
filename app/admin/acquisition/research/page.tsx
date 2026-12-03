@@ -27,9 +27,9 @@ export default async function ResearchPage({
   const { ok, error } = await searchParams;
   const ai = aiProviderInfo();
   const search = searchProviderInfo();
-  const pending = listRecommendations("pending");
-  const approved = listRecommendations("approved");
-  const subjects = listSubjects();
+  const pending = await listRecommendations("pending");
+  const approved = await listRecommendations("approved");
+  const subjects = await listSubjects();
 
   return (
     <div className="space-y-5">

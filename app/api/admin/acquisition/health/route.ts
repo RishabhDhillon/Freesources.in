@@ -45,7 +45,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const [ai, search] = await Promise.all([checkAiHealth(), checkSearchHealth()]);
+    const [ai, search] = await Promise.all([await checkAiHealth(), await checkSearchHealth()]);
     return Response.json({ probed: true, ai, search }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return fail(error instanceof Error ? error.message : "Health check failed.", 500);

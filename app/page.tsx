@@ -20,10 +20,10 @@ const QUICK_LINKS = [
   { label: "Everything", href: "/resources", icon: Search },
 ];
 
-export default function HomePage() {
-  const data = getHomeData();
-  const headline = getSiteSetting("home_headline", "FreeResources.in");
-  const subhead = getSiteSetting(
+export default async function HomePage() {
+  const data = await getHomeData();
+  const headline = await getSiteSetting("home_headline", "FreeResources.in");
+  const subhead = await getSiteSetting(
     "home_subhead",
     "PYQs, Notes, syllabus, etc.",
   );

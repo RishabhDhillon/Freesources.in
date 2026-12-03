@@ -1,27 +1,24 @@
 /**
  * Runs once per server instance, before requests are served.
  *
- * On Vercel the /tmp SQLite database starts empty on every cold start, so the
- * catalog would render with zero rows even though Cloudflare D1 holds the real
- * data. The hydration step copies D1 into that local database; it is a no-op
- * when D1 is not configured or the database already has data.
+ * The database is now reached through the async port in `lib/db.ts`: Cloudflare
+ * D1 on Workers, SQLite on Node. The only start-up work left is the bootstrap
+ * administrator, which every driver implements idempotently (an existing admin
+ * is never touched). D1 databases restored from `db/d1-data/data.sql` already
+ * carry their admins, so this is normally a no-op there.
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
 
-  const { hydrateFromD1 } = await import("./lib/d1-hydrate");
   try {
-    const result = await hydrateFromD1();
-    if (result.skipped) {
-      console.info(`[freeresources] D1 hydration skipped: ${result.reason}`);
-    } else {
-      console.info(
-        `[freeresources] Hydrated ${result.rows} row(s) from Cloudflare D1 (${Object.keys(result.tables).length} table(s)).`,
-      );
-    }
+    const { ensureAdminAccount, isWorkersRuntime } = await import("./lib/db");
+    await ensureAdminAccount();
+    console.info(
+      `[freeresources] Database ready (${isWorkersRuntime() ? "Cloudflare D1" : "SQLite"}); administrator bootstrap checked.`,
+    );
   } catch (error) {
     console.error(
-      `[freeresources] D1 hydration failed: ${error instanceof Error ? error.message : String(error)}`,
+      `[freeresources] Database start-up check failed: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 }

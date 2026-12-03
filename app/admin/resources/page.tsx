@@ -10,7 +10,7 @@ export default async function AdminResourcesPage({
   searchParams: Promise<{ q?: string; status?: string }>;
 }) {
   const { q = "", status = "" } = await searchParams;
-  const rows = listAdminResources(q, status);
+  const rows = await listAdminResources(q, status);
   const published = rows.filter((row) => row.status === "published").length;
 
   return (

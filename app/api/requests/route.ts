@@ -36,25 +36,25 @@ export async function POST(request: Request) {
   const input = parsed.data;
 
   const fields: Record<string, string> = {};
-  const university = one<{ id: string }>(
+  const university = await one<{ id: string }>(
     "SELECT id FROM universities WHERE slug = ? AND status = 'published'",
     [input.university],
   );
   if (!university) fields.university = "Choose a valid university.";
 
-  const programme = one<{ id: string }>("SELECT id FROM programmes WHERE slug = ?", [input.programme]);
+  const programme = await one<{ id: string }>("SELECT id FROM programmes WHERE slug = ?", [input.programme]);
   if (!programme) fields.programme = "Choose a valid programme.";
 
   let branchId: string | null = null;
   if (input.branch) {
-    const branch = one<{ id: string }>("SELECT id FROM branches WHERE slug = ?", [input.branch]);
+    const branch = await one<{ id: string }>("SELECT id FROM branches WHERE slug = ?", [input.branch]);
     if (!branch) fields.branch = "Choose a valid branch.";
     else branchId = branch.id;
   }
 
   let categoryId: string | null = null;
   if (input.category) {
-    const category = one<{ id: string }>("SELECT id FROM categories WHERE slug = ?", [input.category]);
+    const category = await one<{ id: string }>("SELECT id FROM categories WHERE slug = ?", [input.category]);
     if (!category) fields.category = "Choose a valid category.";
     else categoryId = category.id;
   }
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
   if (Object.keys(fields).length > 0) return fail("Please check the highlighted fields.", 422, fields);
 
   const reference = publicId("FRR");
-  run(
+  await run(
     `INSERT INTO requests
        (id, public_id, university_id, programme_id, branch_id, semester, subject_name,
         subject_code, category_id, email, details)

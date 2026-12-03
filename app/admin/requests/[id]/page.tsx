@@ -15,7 +15,7 @@ const STATUSES = [
 
 export default async function RequestDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const row = getAdminRequest(id);
+  const row = await getAdminRequest(id);
   if (!row) notFound();
 
   return (

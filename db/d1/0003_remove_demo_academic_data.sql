@@ -17,43 +17,55 @@
 -- R2 objects are NOT deleted here. Object deletion is a separate, audited step
 -- (see docs/DEMO-DATA-REMOVAL.md); a SQL migration must never silently destroy
 -- a binary that a real record might reference.
-
-PRAGMA foreign_keys = ON;
-
--- Localhost-only fixture assets, resolved once into a temp table so the three
--- statements below cannot disagree about the set.
-DROP TABLE IF EXISTS temp._fixture_assets;
-CREATE TEMP TABLE _fixture_assets AS
-SELECT id
-FROM document_assets
-WHERE source_url LIKE 'http://localhost:%'
-   OR source_url LIKE 'http://127.0.0.1:%'
-   OR source_domain IN ('localhost', '127.0.0.1');
+--
+-- D1 compatibility: D1 rejects `PRAGMA` and `CREATE TEMP TABLE`, so each
+-- statement re-states the fixture predicate in a CTE instead of sharing a temp
+-- table. Repeating the predicate is what keeps this runnable on both engines.
 
 -- 1 + 2. Sample resources and fixture-server publications.
 --        resources -> resource_files / resource_chunks / downloads cascade.
+WITH fixture_assets AS (
+  SELECT id
+  FROM document_assets
+  WHERE source_url LIKE 'http://localhost:%'
+     OR source_url LIKE 'http://127.0.0.1:%'
+     OR source_domain IN ('localhost', '127.0.0.1')
+)
 DELETE FROM resources
 WHERE is_sample = 1
    OR id IN (
         SELECT j.published_resource_id
         FROM ingestion_jobs j
-        JOIN _fixture_assets f ON f.id = j.asset_id
+        JOIN fixture_assets f ON f.id = j.asset_id
         WHERE j.published_resource_id IS NOT NULL
    );
 
 -- 3. Fixture document assets (and their versions). ingestion_jobs.asset_id and
 --    syllabus_versions.source_asset_id are ON DELETE SET NULL, so genuine rows
 --    survive while losing the dangling reference.
-DELETE FROM document_versions WHERE asset_id IN (SELECT id FROM _fixture_assets);
-DELETE FROM document_assets   WHERE id IN (SELECT id FROM _fixture_assets);
+WITH fixture_assets AS (
+  SELECT id
+  FROM document_assets
+  WHERE source_url LIKE 'http://localhost:%'
+     OR source_url LIKE 'http://127.0.0.1:%'
+     OR source_domain IN ('localhost', '127.0.0.1')
+)
+DELETE FROM document_versions WHERE asset_id IN (SELECT id FROM fixture_assets);
+
+WITH fixture_assets AS (
+  SELECT id
+  FROM document_assets
+  WHERE source_url LIKE 'http://localhost:%'
+     OR source_url LIKE 'http://127.0.0.1:%'
+     OR source_domain IN ('localhost', '127.0.0.1')
+)
+DELETE FROM document_assets WHERE id IN (SELECT id FROM fixture_assets);
 
 -- 4. Sample subjects with no remaining resource. The NOT EXISTS guard preserves
 --    a sample-flagged subject that a real resource happens to use.
 DELETE FROM subjects
 WHERE is_sample = 1
   AND NOT EXISTS (SELECT 1 FROM resources r WHERE r.subject_id = subjects.id);
-
-DROP TABLE IF EXISTS temp._fixture_assets;
 
 -- Honest site copy: the announcement that introduced the sample library must not
 -- claim the catalog is populated with demonstrations.

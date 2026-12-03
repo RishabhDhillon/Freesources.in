@@ -13,13 +13,13 @@ import { formatDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-export default function AdminOverviewPage() {
-  const stats = getAdminStats();
-  const pending = listContributions("pending").slice(0, 5);
-  const requests = listAdminRequests("new").slice(0, 4);
-  const tickets = listAdminTickets("open").slice(0, 4);
-  const downloads = getRecentDownloads(5);
-  const searches = getRecentSearches(6);
+export default async function AdminOverviewPage() {
+  const stats = await getAdminStats();
+  const pending = (await listContributions("pending")).slice(0, 5);
+  const requests = (await listAdminRequests("new")).slice(0, 4);
+  const tickets = (await listAdminTickets("open")).slice(0, 4);
+  const downloads = await getRecentDownloads(5);
+  const searches = await getRecentSearches(6);
 
   const cards = [
     { label: "Universities", value: stats.universities, href: "/admin/entities/universities" },

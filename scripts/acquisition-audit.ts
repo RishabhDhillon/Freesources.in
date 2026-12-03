@@ -70,7 +70,7 @@ async function textFor(asset: AssetRow): Promise<{ text: string; from: string }>
 
 async function main(): Promise<void> {
   const jsonOnly = process.argv.includes("--json");
-  const assets = all<AssetRow>(
+  const assets = await all<AssetRow>(
     `SELECT id, sha256, original_filename, size_bytes, page_count, storage_key, source_url,
             source_domain, document_type, covers_semesters, text_content
        FROM document_assets ORDER BY created_at ASC`,
@@ -82,7 +82,7 @@ async function main(): Promise<void> {
   for (const asset of assets) {
     const { text, from } = await textFor(asset);
     const result = classifyDocument(text, asset.page_count);
-    const linked = all<ResourceRow>(
+    const linked = await all<ResourceRow>(
       `SELECT r.id, r.slug, r.title, r.semester, r.status,
               s.name AS subject_name, s.code AS subject_code, b.slug AS branch_slug
          FROM resources r
@@ -91,7 +91,7 @@ async function main(): Promise<void> {
         WHERE r.id IN (SELECT published_resource_id FROM ingestion_jobs WHERE asset_id = ?)`,
       [asset.id],
     );
-    const versions = all<{ id: string; status: string; subject_name: string | null; version_label: string }>(
+    const versions = await all<{ id: string; status: string; subject_name: string | null; version_label: string }>(
       `SELECT sv.id, sv.status, s.name AS subject_name, sv.version_label
          FROM syllabus_versions sv LEFT JOIN subjects s ON s.id = sv.subject_id
         WHERE sv.source_asset_id = ?`,

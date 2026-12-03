@@ -109,7 +109,7 @@ export type OutcomeDetail = {
  * entry. Every terminal or hold decision goes through here so the four cannot
  * drift apart.
  */
-export function applyOutcome(
+export async function applyOutcome(
   jobId: string,
   outcome: Outcome,
   message: string,
@@ -119,8 +119,8 @@ export function applyOutcome(
     retryable?: boolean;
     level?: "info" | "warn" | "error";
   } = {},
-): void {
-  const job = getJobRecord(jobId);
+): Promise<void> {
+  const job = await getJobRecord(jobId);
   if (!job) return;
   const detail: OutcomeDetail = {
     ...(options.detail ?? {}),
@@ -129,14 +129,14 @@ export function applyOutcome(
   };
   const retryable = options.retryable ?? outcome === "failed_download";
   const state = OUTCOME_STATES[outcome];
-  run(
+  await run(
     `UPDATE ingestion_jobs
         SET outcome = ?, outcome_detail = ?, retryable = ?, state = ?,
             lease_owner = NULL, lease_expires_at = NULL, updated_at = datetime('now')
       WHERE id = ?`,
     [outcome, JSON.stringify(detail).slice(0, 4000), retryable ? 1 : 0, state, jobId],
   );
-  recordEvent(jobId, job.stage, state, message.slice(0, 2000), options.level ?? "info", detail);
+  await recordEvent(jobId, job.stage, state, message.slice(0, 2000), options.level ?? "info", detail);
 }
 
 /** Maps a fetch failure reason onto an outcome without conflating the causes. */

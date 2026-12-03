@@ -19,23 +19,23 @@ export const ACQUISITION_SETTING_DEFAULTS: Record<string, string> = {
   last_weekly_run_at: "",
 };
 
-export function getSettings(): Record<string, string> {
-  const rows = all<{ key: string; value: string }>("SELECT key, value FROM acquisition_settings");
+export async function getSettings(): Promise<Record<string, string>> {
+  const rows = await all<{ key: string; value: string }>("SELECT key, value FROM acquisition_settings");
   const map = { ...ACQUISITION_SETTING_DEFAULTS };
   for (const row of rows) map[row.key] = row.value;
   return map;
 }
 
-export function setSetting(key: string, value: string): void {
-  run(
+export async function setSetting(key: string, value: string): Promise<void> {
+  await run(
     `INSERT INTO acquisition_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
     [key, value],
   );
 }
 
-export function auditAcquisition(userId: string | null, action: string, entity: string, entityId: string | null, detail: unknown): void {
-  run(`INSERT INTO audit_log (id, user_id, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?, ?)`, [
+export async function auditAcquisition(userId: string | null, action: string, entity: string, entityId: string | null, detail: unknown): Promise<void> {
+  await run(`INSERT INTO audit_log (id, user_id, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?, ?)`, [
     randomUUID(),
     userId,
     action,
@@ -47,14 +47,14 @@ export function auditAcquisition(userId: string | null, action: string, entity: 
 
 /* ------------------------------------------------------------------- stats */
 
-export function getAcquisitionStats() {
-  const runCounts = all<{ status: string; count: number }>(
+export async function getAcquisitionStats() {
+  const runCounts = await all<{ status: string; count: number }>(
     "SELECT status, COUNT(*) AS count FROM discovery_runs GROUP BY status",
   );
-  const jobCounts = all<{ state: string; count: number }>(
+  const jobCounts = await all<{ state: string; count: number }>(
     "SELECT state, COUNT(*) AS count FROM ingestion_jobs GROUP BY state",
   );
-  const totals = one<{
+  const totals = await one<{
     candidates: number;
     assets: number;
     originalBytes: number;
@@ -72,22 +72,22 @@ export function getAcquisitionStats() {
         WHERE c.group_slug='syllabus' AND r.status='published') AS published
   `);
 
-  const lastRun = one<{ id: string; created_at: string; status: string }>(
+  const lastRun = await one<{ id: string; created_at: string; status: string }>(
     "SELECT id, created_at, status FROM discovery_runs ORDER BY created_at DESC LIMIT 1",
   );
-  const nextCheck = one<{ next_check_at: string }>(
+  const nextCheck = await one<{ next_check_at: string }>(
     "SELECT MIN(next_check_at) AS next_check_at FROM discovery_sources WHERE enabled=1 AND next_check_at IS NOT NULL",
   );
-  const approved = one<{ count: number }>(
+  const approved = await one<{ count: number }>(
     "SELECT COUNT(*) AS count FROM ingestion_jobs WHERE state IN ('awaiting_approval','needs_review')",
   );
-  const failed = one<{ count: number }>(
+  const failed = await one<{ count: number }>(
     "SELECT COUNT(*) AS count FROM ingestion_jobs WHERE state='failed'",
   );
-  const mappedInstitutions = one<{ count: number }>(
+  const mappedInstitutions = await one<{ count: number }>(
     "SELECT COUNT(DISTINCT institution_id) AS count FROM institution_curricula",
   );
-  const curricula = one<{ count: number }>("SELECT COUNT(*) AS count FROM curricula");
+  const curricula = await one<{ count: number }>("SELECT COUNT(*) AS count FROM curricula");
 
   const byState = (state: string) => Number(jobCounts.find((row) => row.state === state)?.count ?? 0);
   const byRun = (status: string) => Number(runCounts.find((row) => row.status === status)?.count ?? 0);
@@ -133,8 +133,8 @@ export type RunRow = {
   selectedCount: number;
 };
 
-export function listRuns(limit = 20): RunRow[] {
-  return all<RunRow>(
+export async function listRuns(limit = 20): Promise<RunRow[]> {
+  return await all<RunRow>(
     `SELECT r.id, r.mode, r.scope, r.status, r.stats, r.error, r.started_at, r.finished_at, r.created_at,
             (SELECT COUNT(*) FROM discovered_candidates c WHERE c.run_id=r.id) AS candidateCount,
             (SELECT COUNT(*) FROM discovered_candidates c WHERE c.run_id=r.id AND c.status IN ('selected','duplicate')) AS selectedCount
@@ -144,8 +144,8 @@ export function listRuns(limit = 20): RunRow[] {
   );
 }
 
-export function getRun(id: string): RunRow | undefined {
-  return listRuns(500).find((row) => row.id === id);
+export async function getRun(id: string): Promise<RunRow | undefined> {
+  return (await listRuns(500)).find((row) => row.id === id);
 }
 
 export type CandidateRow = {
@@ -162,7 +162,7 @@ export type CandidateRow = {
   created_at: string;
 };
 
-export function listCandidates(runId?: string, status?: string, limit = 200): CandidateRow[] {
+export async function listCandidates(runId?: string, status?: string, limit = 200): Promise<CandidateRow[]> {
   const clauses: string[] = [];
   const params: unknown[] = [];
   if (runId) {
@@ -174,7 +174,7 @@ export function listCandidates(runId?: string, status?: string, limit = 200): Ca
     params.push(status);
   }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-  return all<CandidateRow>(
+  return await all<CandidateRow>(
     `SELECT id, run_id, url, domain, title, snippet, score, reason, status, job_id, created_at
        FROM discovered_candidates ${where}
       ORDER BY score DESC, created_at DESC LIMIT ?`,
@@ -225,9 +225,9 @@ const JOB_SELECT = `
     LEFT JOIN discovered_candidates c ON c.id=j.candidate_id
     LEFT JOIN document_assets a ON a.id=j.asset_id`;
 
-export function listJobs(
+export async function listJobs(
   filters: { state?: string; stage?: string; outcome?: string; limit?: number } = {},
-): JobRow[] {
+): Promise<JobRow[]> {
   const clauses: string[] = [];
   const params: unknown[] = [];
   if (filters.state) {
@@ -243,11 +243,11 @@ export function listJobs(
     params.push(filters.outcome);
   }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-  return all<JobRow>(`${JOB_SELECT} ${where} ORDER BY j.updated_at DESC LIMIT ?`, [...params, filters.limit ?? 100]);
+  return await all<JobRow>(`${JOB_SELECT} ${where} ORDER BY j.updated_at DESC LIMIT ?`, [...params, filters.limit ?? 100]);
 }
 
-export function getJob(id: string): JobRow | undefined {
-  return one<JobRow>(`${JOB_SELECT} WHERE j.id = ?`, [id]);
+export async function getJob(id: string): Promise<JobRow | undefined> {
+  return await one<JobRow>(`${JOB_SELECT} WHERE j.id = ?`, [id]);
 }
 
 export type JobEventRow = {
@@ -260,8 +260,8 @@ export type JobEventRow = {
   created_at: string;
 };
 
-export function getJobEvents(jobId: string): JobEventRow[] {
-  return all<JobEventRow>(
+export async function getJobEvents(jobId: string): Promise<JobEventRow[]> {
+  return await all<JobEventRow>(
     `SELECT id, stage, state, level, message, detail, created_at FROM ingestion_job_events
       WHERE job_id = ? ORDER BY created_at ASC, rowid ASC`,
     [jobId],
@@ -291,17 +291,17 @@ export type SourceRow = {
 };
 
 /** Records the latest accessibility probe for a source domain. */
-export function recordSourceProbe(domain: string, probe: unknown): void {
+export async function recordSourceProbe(domain: string, probe: unknown): Promise<void> {
   const clean = domain.replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
   if (!clean) return;
-  run(
+  await run(
     `UPDATE discovery_sources SET policy = ?, last_probe_at = datetime('now') WHERE domain = ?`,
     [JSON.stringify(probe).slice(0, 8000), clean],
   );
 }
 
-export function listSources(): SourceRow[] {
-  return all<SourceRow>(
+export async function listSources(): Promise<SourceRow[]> {
+  return await all<SourceRow>(
     `SELECT s.id, s.domain, s.label, s.kind, s.credibility, s.access_status, s.robots_status,
             s.policy, s.last_probe_at, s.last_checked_at, s.next_check_at, s.success_count, s.failure_count,
             s.restrictions, s.enabled,
@@ -329,8 +329,8 @@ export type InstitutionRow = {
   verifiedCount: number;
 };
 
-export function listInstitutions(): InstitutionRow[] {
-  return all<InstitutionRow>(
+export async function listInstitutions(): Promise<InstitutionRow[]> {
+  return await all<InstitutionRow>(
     `SELECT i.id, i.slug, i.name, i.kind, i.status, i.city, i.state, i.website,
             u.name AS university_name, c.slug AS college_slug,
             (SELECT COUNT(*) FROM institution_curricula m WHERE m.institution_id=i.id) AS mappingCount,
@@ -358,7 +358,7 @@ export type MappingRow = {
   institution_name: string;
 };
 
-export function listMappings(institutionId?: string, curriculumId?: string): MappingRow[] {
+export async function listMappings(institutionId?: string, curriculumId?: string): Promise<MappingRow[]> {
   const clauses: string[] = [];
   const params: unknown[] = [];
   if (institutionId) {
@@ -370,7 +370,7 @@ export function listMappings(institutionId?: string, curriculumId?: string): Map
     params.push(curriculumId);
   }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-  return all<MappingRow>(
+  return await all<MappingRow>(
     `SELECT m.id, m.relation, m.verification_status, m.evidence_url, m.evidence_note,
             m.academic_year, m.verified_at, m.curriculum_id, cu.scheme_label,
             p.short_name AS programme_short, b.name AS branch_name,
@@ -405,11 +405,11 @@ export type CurriculumRow = {
   institutionCount: number;
 };
 
-export function listCurricula(universitySlug?: string): CurriculumRow[] {
+export async function listCurricula(universitySlug?: string): Promise<CurriculumRow[]> {
   const params: unknown[] = [];
   const where = universitySlug ? "WHERE u.slug = ?" : "";
   if (universitySlug) params.push(universitySlug);
-  return all<CurriculumRow>(
+  return await all<CurriculumRow>(
     `SELECT cu.id, cu.scheme_label, cu.scheme_year, cu.status, cu.effective_from, cu.effective_to,
             u.short_name AS university_short, u.slug AS university_slug,
             p.short_name AS programme_short, p.slug AS programme_slug, b.name AS branch_name,
@@ -426,8 +426,8 @@ export function listCurricula(universitySlug?: string): CurriculumRow[] {
   );
 }
 
-export function getCurriculum(id: string) {
-  const curriculum = one<CurriculumRow>(
+export async function getCurriculum(id: string) {
+  const curriculum = await one<CurriculumRow>(
     `SELECT cu.id, cu.scheme_label, cu.scheme_year, cu.status, cu.effective_from, cu.effective_to,
             u.short_name AS university_short, u.slug AS university_slug,
             p.short_name AS programme_short, p.slug AS programme_slug, b.name AS branch_name,
@@ -443,7 +443,7 @@ export function getCurriculum(id: string) {
   );
   if (!curriculum) return null;
 
-  const subjects = all<{
+  const subjects = await all<{
     id: string;
     subject_id: string;
     name: string;
@@ -468,7 +468,7 @@ export function getCurriculum(id: string) {
     [id],
   );
 
-  const versions = all<{
+  const versions = await all<{
     id: string;
     version_label: string;
     academic_year: string | null;
@@ -487,7 +487,7 @@ export function getCurriculum(id: string) {
     [id],
   );
 
-  const units = all<{
+  const units = await all<{
     id: string;
     syllabus_version_id: string;
     unit_no: number;
@@ -505,7 +505,7 @@ export function getCurriculum(id: string) {
     [id],
   );
 
-  return { curriculum, subjects, versions, units, mappings: listMappings(undefined, id) };
+  return { curriculum, subjects, versions, units, mappings: await listMappings(undefined, id) };
 }
 
 /* ----------------------------------------------------------------- assets */
@@ -524,8 +524,8 @@ export type AssetRow = {
   hasText: number;
 };
 
-export function listAssets(limit = 100): AssetRow[] {
-  return all<AssetRow>(
+export async function listAssets(limit = 100): Promise<AssetRow[]> {
+  return await all<AssetRow>(
     `SELECT a.id, a.sha256, a.original_filename, a.size_bytes, a.page_count, a.storage_key,
             a.source_url, a.source_domain, a.created_at,
             (SELECT v.size_bytes FROM document_versions v WHERE v.asset_id=a.id AND v.kind='optimized') AS optimized_bytes,
@@ -535,8 +535,8 @@ export function listAssets(limit = 100): AssetRow[] {
   );
 }
 
-export function getAsset(id: string) {
-  const asset = one<AssetRow & { rights: string | null; text_content: string | null }>(
+export async function getAsset(id: string) {
+  const asset = await one<AssetRow & { rights: string | null; text_content: string | null }>(
     `SELECT a.id, a.sha256, a.original_filename, a.size_bytes, a.page_count, a.storage_key,
             a.source_url, a.source_domain, a.created_at, a.rights, a.text_content,
             (SELECT v.size_bytes FROM document_versions v WHERE v.asset_id=a.id AND v.kind='optimized') AS optimized_bytes,
@@ -545,7 +545,7 @@ export function getAsset(id: string) {
     [id],
   );
   if (!asset) return null;
-  const versions = all<{
+  const versions = await all<{
     id: string;
     kind: string;
     storage_key: string;
@@ -560,7 +560,7 @@ export function getAsset(id: string) {
        FROM document_versions WHERE asset_id = ? ORDER BY kind DESC`,
     [id],
   );
-  const jobs = all<JobRow>(`${JOB_SELECT} WHERE j.asset_id = ? ORDER BY j.created_at DESC`, [id]);
+  const jobs = await all<JobRow>(`${JOB_SELECT} WHERE j.asset_id = ? ORDER BY j.created_at DESC`, [id]);
   return { asset, versions, jobs };
 }
 
@@ -582,8 +582,8 @@ export type CoverageGap = {
  * Subjects in the canonical AKTU structure with no verified syllabus document.
  * Discovery is driven by these gaps rather than re-searching what already exists.
  */
-export function listCoverageGaps(universitySlug = "aktu", limit = 100): CoverageGap[] {
-  return all<CoverageGap>(
+export async function listCoverageGaps(universitySlug = "aktu", limit = 100): Promise<CoverageGap[]> {
+  return (await all<CoverageGap>(
     `SELECT s.id AS subject_id, s.name, s.code, s.semester,
             p.short_name AS programme_short, b.name AS branch_name, u.slug AS university_slug,
             (SELECT cu.id FROM curricula cu
@@ -601,13 +601,13 @@ export function listCoverageGaps(universitySlug = "aktu", limit = 100): Coverage
                          WHERE r.subject_id=s.id AND r.status='published' AND c.group_slug='syllabus')
       ORDER BY s.semester, s.name LIMIT ?`,
     [universitySlug, limit],
-  ).map((row) => ({ ...row, hasSyllabus: Number(row.hasSyllabus) }));
+  )).map((row) => ({ ...row, hasSyllabus: Number(row.hasSyllabus) }));
 }
 
 /* ------------------------------------------------------------------ events */
 
-export function listRecentEvents(limit = 30) {
-  return all<{
+export async function listRecentEvents(limit = 30) {
+  return await all<{
     id: string;
     job_id: string;
     stage: string;

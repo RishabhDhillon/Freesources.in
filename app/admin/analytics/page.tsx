@@ -11,13 +11,13 @@ import {
 } from "@/lib/admin";
 import { formatCount, formatDate } from "@/lib/format";
 
-export default function AdminAnalyticsPage() {
-  const stats = getAdminStats();
-  const series = [...getDownloadSeries()].reverse();
-  const topSearches = getTopSearches(8);
-  const recentSearches = getRecentSearches(8);
-  const topDownloads = getRecentDownloads(8);
-  const audits = getAuditLog(15);
+export default async function AdminAnalyticsPage() {
+  const stats = await getAdminStats();
+  const series = [...await getDownloadSeries()].reverse();
+  const topSearches = await getTopSearches(8);
+  const recentSearches = await getRecentSearches(8);
+  const topDownloads = await getRecentDownloads(8);
+  const audits = await getAuditLog(15);
   const maxDay = Math.max(1, ...series.map((day) => day.n));
 
   const cards = [

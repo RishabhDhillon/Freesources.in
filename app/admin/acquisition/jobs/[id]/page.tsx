@@ -28,15 +28,15 @@ export default async function JobDetailPage({
 }) {
   const { id } = await params;
   const { ok, error } = await searchParams;
-  const job = getJob(id);
+  const job = await getJob(id);
   if (!job) notFound();
 
-  const events = getJobEvents(id);
+  const events = await getJobEvents(id);
   const payload = parse(job.payload);
   const outcomeDetail = parse(job.outcome_detail);
   const metadata = (payload.metadata ?? {}) as Record<string, unknown>;
   const adminMetadata = (payload.adminMetadata ?? {}) as Record<string, unknown>;
-  const asset = job.asset_id ? getAsset(job.asset_id) : null;
+  const asset = job.asset_id ? await getAsset(job.asset_id) : null;
   const versions = asset?.versions ?? [];
 
   const effective = { ...metadata, ...adminMetadata } as Record<string, unknown>;

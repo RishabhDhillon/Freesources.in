@@ -216,7 +216,7 @@ class OfficialIndexProvider implements SearchProvider {
   }
 
   async discover(_query: string, context: SubjectContext): Promise<DiscoveredUrl[]> {
-    const sources = all<{ domain: string; index_url: string | null }>(
+    const sources = await all<{ domain: string; index_url: string | null }>(
       `SELECT domain, index_url FROM discovery_sources
         WHERE enabled=1 AND kind IN ('official','college')
         ORDER BY credibility DESC LIMIT 3`,
@@ -300,7 +300,7 @@ class SitemapProvider implements SearchProvider {
   }
 
   async discover(_query: string, context: SubjectContext): Promise<DiscoveredUrl[]> {
-    const sources = all<{ domain: string; credibility: number }>(
+    const sources = await all<{ domain: string; credibility: number }>(
       `SELECT domain, credibility FROM discovery_sources
         WHERE enabled=1 AND kind IN ('official','college','repository')
         ORDER BY credibility DESC LIMIT 5`,
@@ -483,21 +483,21 @@ function detectYear(url: string): number | null {
 /* ----------------------------------------------------------------- the run */
 
 export async function executeDiscoveryRun(runId: string, userId: string | null): Promise<void> {
-  const settings = getSettings();
-  const runRow = one<{ id: string; mode: string; scope: string | null; status: string }>(
+  const settings = await getSettings();
+  const runRow = await one<{ id: string; mode: string; scope: string | null; status: string }>(
     "SELECT id, mode, scope, status FROM discovery_runs WHERE id = ?",
     [runId],
   );
   if (!runRow) throw new Error("Discovery run not found.");
   if (runRow.status === "cancelled" || runRow.status === "paused") return;
 
-  setRunStatus(runId, "running");
+  await setRunStatus(runId, "running");
   const scope = (runRow.scope ? JSON.parse(runRow.scope) : {}) as DiscoveryScope;
   const threshold = Number(settings.auto_select_threshold);
 
   const contexts: SubjectContext[] = [];
   if (scope.subjectId) {
-    const subject = one<{
+    const subject = await one<{
       id: string;
       name: string;
       code: string | null;
@@ -533,7 +533,7 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
   }
 
   if (contexts.length === 0) {
-    const gaps = listCoverageGaps(scope.universitySlug ?? "aktu", Math.min(Number(scope.limit ?? 5), 25));
+    const gaps = await listCoverageGaps(scope.universitySlug ?? "aktu", Math.min(Number(scope.limit ?? 5), 25));
     for (const gap of gaps) {
       if (scope.programmeSlug && gap.programme_short.toLowerCase() !== scope.programmeSlug.toLowerCase()) continue;
       if (scope.semester && gap.semester !== Number(scope.semester)) continue;
@@ -573,7 +573,7 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
     approvedDomains.length === 0 || approvedDomains.some((allowed) => domain === allowed || domain.endsWith(`.${allowed}`));
 
   const providers = searchProviders().filter((provider) => provider.configured());
-  const sourceRows = all<{ domain: string; credibility: number; id: string }>(
+  const sourceRows = await all<{ domain: string; credibility: number; id: string }>(
     approvedDomains.length
       ? `SELECT id, domain, credibility FROM discovery_sources WHERE enabled=1 AND domain IN (${approvedDomains.map(() => "?").join(",")})`
       : "SELECT id, domain, credibility FROM discovery_sources WHERE enabled=1",
@@ -613,7 +613,7 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
           continue;
         }
         const score = scoreCandidate(result.url, provider, credibilityFor(domain), context);
-        const id = addCandidate({
+        const id = await addCandidate({
           runId,
           url: result.url,
           domain,
@@ -630,7 +630,7 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
         // for processing but never published without an administrator.
         if (score >= threshold && autoQueued < AUTO_QUEUE_PER_RUN) {
           autoQueued += 1;
-          const jobId = createJob({
+          const jobId = await createJob({
             candidateId: id,
             payload: {
               ...context,
@@ -642,8 +642,8 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
             stage: "selected",
             state: "queued",
           });
-          candidateStatus(id, "selected");
-          run("UPDATE discovered_candidates SET job_id = ? WHERE id = ?", [jobId, id]);
+          await candidateStatus(id, "selected");
+          await run("UPDATE discovered_candidates SET job_id = ? WHERE id = ?", [jobId, id]);
           selected += 1;
         }
       }
@@ -651,20 +651,20 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
   }
 
   const stats = { contexts: contexts.length, providers: providers.map((p) => p.id), discovered, selected, errors: errors.slice(0, 5) };
-  setRunStatus(runId, "completed", { stats });
-  auditAcquisition(userId, "acquisition.discovery.completed", "discovery_run", runId, stats);
+  await setRunStatus(runId, "completed", { stats });
+  await auditAcquisition(userId, "acquisition.discovery.completed", "discovery_run", runId, stats);
 }
 
 /** Adds a single administrator-supplied URL to a run and queues it for review. */
-export function addManualCandidate(input: {
+export async function addManualCandidate(input: {
   runId: string;
   url: string;
   context: SubjectContext;
   userId: string | null;
-}): string {
+}): Promise<string> {
   const domain = domainOf(input.url);
   if (!domain) throw new Error("Enter a full http(s) URL.");
-  const id = addCandidate({
+  const id = await addCandidate({
     runId: input.runId,
     url: input.url,
     domain,
@@ -673,7 +673,7 @@ export function addManualCandidate(input: {
     reason: JSON.stringify({ note: "Added manually by an administrator", context: input.context }),
   });
   if (!id) throw new Error("That URL is already in this run.");
-  const jobId = createJob({
+  const jobId = await createJob({
     candidateId: id,
     payload: {
       ...input.context,
@@ -687,16 +687,16 @@ export function addManualCandidate(input: {
     stage: "selected",
     state: "queued",
   });
-  candidateStatus(id, "selected");
-  run("UPDATE discovered_candidates SET job_id = ? WHERE id = ?", [jobId, id]);
-  auditAcquisition(input.userId, "acquisition.candidate.added", "discovered_candidate", id, { url: input.url });
+  await candidateStatus(id, "selected");
+  await run("UPDATE discovered_candidates SET job_id = ? WHERE id = ?", [jobId, id]);
+  await auditAcquisition(input.userId, "acquisition.candidate.added", "discovered_candidate", id, { url: input.url });
   return jobId;
 }
 
 /** Creates a run for one manually supplied URL. */
-export function createManualRun(url: string, context: SubjectContext, userId: string | null): { runId: string; jobId: string } {
-  const runId = createRun({ mode: "manual", scope: { url, subjectId: context.subjectId }, userId });
-  const jobId = addManualCandidate({ runId, url, context, userId });
-  setRunStatus(runId, "completed", { stats: { discovered: 1, selected: 1, mode: "manual" } });
+export async function createManualRun(url: string, context: SubjectContext, userId: string | null): Promise<{ runId: string; jobId: string }> {
+  const runId = await createRun({ mode: "manual", scope: { url, subjectId: context.subjectId }, userId });
+  const jobId = await addManualCandidate({ runId, url, context, userId });
+  await setRunStatus(runId, "completed", { stats: { discovered: 1, selected: 1, mode: "manual" } });
   return { runId, jobId };
 }

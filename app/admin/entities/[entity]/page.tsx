@@ -23,7 +23,7 @@ export default async function EntityListPage({
   const config = getEntityConfig(entity);
   if (!config) notFound();
 
-  const rows = listEntityRows(config, q);
+  const rows = await listEntityRows(config, q);
 
   return (
     <div className="space-y-4">

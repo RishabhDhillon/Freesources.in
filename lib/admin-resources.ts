@@ -23,13 +23,13 @@ async function storeFiles(files: File[]): Promise<StoredFile[]> {
     for (const file of files) stored.push(await savePdfUpload(file));
     return stored;
   } catch (error) {
-    await Promise.all(stored.map((item) => deleteStoredFile(item.storageKey)));
+    await Promise.all(stored.map(async (item) => await deleteStoredFile(item.storageKey)));
     throw error;
   }
 }
 
-function insertFile(resourceId: string, file: StoredFile, isPrimary: number, label: string | null) {
-  run(
+async function insertFile(resourceId: string, file: StoredFile, isPrimary: number, label: string | null) {
+  await run(
     `INSERT INTO resource_files (id, resource_id, storage_key, original_name, mime_type, size_bytes, label, is_primary)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [randomUUID(), resourceId, file.storageKey, file.originalName, file.mimeType, file.sizeBytes, label, isPrimary],
@@ -57,7 +57,7 @@ export async function saveResourceFromForm(
   if (session.length > 20) fields.session = "Session looks too long.";
   if (status !== "draft" && status !== "published") fields.status = "Choose draft or published.";
 
-  const subject = one<{
+  const subject = await one<{
     id: string;
     university_id: string;
     programme_id: string;
@@ -66,7 +66,7 @@ export async function saveResourceFromForm(
   }>(`SELECT id, university_id, programme_id, branch_id, semester FROM subjects WHERE id = ?`, [subjectId]);
   if (!subject) fields.subject_id = "Choose a valid subject.";
 
-  const category = one<{ id: string }>(`SELECT id FROM categories WHERE id = ?`, [categoryId]);
+  const category = await one<{ id: string }>(`SELECT id FROM categories WHERE id = ?`, [categoryId]);
   if (!category) fields.category_id = "Choose a valid category.";
 
   const primaryFile = pdfFiles(form, "file")[0] ?? null;
@@ -96,17 +96,17 @@ export async function saveResourceFromForm(
 
   try {
     if (options.id) {
-      const existing = one<{ id: string; slug: string; status: string }>(
+      const existing = await one<{ id: string; slug: string; status: string }>(
         `SELECT id, slug, status FROM resources WHERE id = ?`,
         [options.id],
       );
       if (!existing) {
-        await Promise.all(stored.map((file) => deleteStoredFile(file.storageKey)));
+        await Promise.all(stored.map(async (file) => await deleteStoredFile(file.storageKey)));
         return { ok: false, status: 404, message: "Resource not found." };
       }
 
-      transaction(() => {
-        run(
+      await transaction(async () => {
+        await run(
           `UPDATE resources SET title=?, description=?, subject_id=?, category_id=?, university_id=?, programme_id=?,
                   branch_id=?, semester=?, session=?, status=?, featured=?, is_sample=?, contributor_name=?,
                   published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, datetime('now')) ELSE published_at END,
@@ -132,32 +132,32 @@ export async function saveResourceFromForm(
         );
 
         if (primaryStored) {
-          const previous = all<{ id: string; storage_key: string }>(
+          const previous = await all<{ id: string; storage_key: string }>(
             `SELECT id, storage_key FROM resource_files WHERE resource_id = ? AND is_primary = 1`,
             [options.id],
           );
           primaryOldKeys.push(...previous.map((file) => file.storage_key));
-          run(`UPDATE resource_files SET is_primary = 0 WHERE resource_id = ?`, [options.id]);
-          for (const old of previous) run(`DELETE FROM resource_files WHERE id = ?`, [old.id]);
-          insertFile(options.id!, primaryStored, 1, "Primary file");
+          await run(`UPDATE resource_files SET is_primary = 0 WHERE resource_id = ?`, [options.id]);
+          for (const old of previous) await run(`DELETE FROM resource_files WHERE id = ?`, [old.id]);
+          await insertFile(options.id!, primaryStored, 1, "Primary file");
         }
 
-        for (const file of extraStored) insertFile(options.id!, file, 0, "Additional version");
+        for (const file of extraStored) await insertFile(options.id!, file, 0, "Additional version");
       });
 
-      await Promise.all(primaryOldKeys.map((key) => deleteStoredFile(key)));
+      await Promise.all(primaryOldKeys.map(async (key) => await deleteStoredFile(key)));
       return { ok: true, id: options.id, slug: existing.slug };
     }
 
     const id = randomUUID();
-    const slug = uniqueSlug("resources", title || "resource");
+    const slug = await uniqueSlug("resources", title || "resource");
     if (!slugify(title)) {
-      await Promise.all(stored.map((file) => deleteStoredFile(file.storageKey)));
+      await Promise.all(stored.map(async (file) => await deleteStoredFile(file.storageKey)));
       return { ok: false, status: 422, message: "Title must contain letters or numbers." };
     }
 
-    transaction(() => {
-      run(
+    await transaction(async () => {
+      await run(
         `INSERT INTO resources
            (id, slug, title, description, subject_id, category_id, university_id, programme_id, branch_id,
             semester, session, status, is_sample, featured, contributor_name, uploaded_by, published_at)
@@ -182,13 +182,13 @@ export async function saveResourceFromForm(
           status === "published" ? new Date().toISOString() : null,
         ],
       );
-      insertFile(id, primaryStored!, 1, "Primary file");
-      for (const file of extraStored) insertFile(id, file, 0, "Additional version");
+      await insertFile(id, primaryStored!, 1, "Primary file");
+      for (const file of extraStored) await insertFile(id, file, 0, "Additional version");
     });
 
     return { ok: true, id, slug };
   } catch (error) {
-    await Promise.all(stored.map((file) => deleteStoredFile(file.storageKey)));
+    await Promise.all(stored.map(async (file) => await deleteStoredFile(file.storageKey)));
     const message = error instanceof Error ? error.message : "";
     if (/UNIQUE constraint failed: resources\.slug/i.test(message)) {
       return { ok: false, status: 422, message: "A resource with that title already exists. Rename it slightly." };
@@ -198,17 +198,17 @@ export async function saveResourceFromForm(
 }
 
 export async function deleteResource(id: string): Promise<ResourceSaveResult> {
-  const resource = one<{ id: string; slug: string }>(`SELECT id, slug FROM resources WHERE id = ?`, [id]);
+  const resource = await one<{ id: string; slug: string }>(`SELECT id, slug FROM resources WHERE id = ?`, [id]);
   if (!resource) return { ok: false, status: 404, message: "Resource not found." };
-  const files = all<{ storage_key: string }>(`SELECT storage_key FROM resource_files WHERE resource_id = ?`, [id]);
+  const files = await all<{ storage_key: string }>(`SELECT storage_key FROM resource_files WHERE resource_id = ?`, [id]);
 
   try {
-    run(`DELETE FROM resources WHERE id = ?`, [id]);
+    await run(`DELETE FROM resources WHERE id = ?`, [id]);
   } catch {
     return { ok: false, status: 500, message: "The resource could not be deleted." };
   }
 
-  await Promise.all(files.map((file) => deleteStoredFile(file.storage_key)));
+  await Promise.all(files.map(async (file) => await deleteStoredFile(file.storage_key)));
   return { ok: true, id, slug: resource.slug };
 }
 
@@ -216,19 +216,19 @@ export async function deleteResourceFile(
   resourceId: string,
   fileId: string,
 ): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
-  const file = one<{ id: string; storage_key: string; is_primary: number }>(
+  const file = await one<{ id: string; storage_key: string; is_primary: number }>(
     `SELECT id, storage_key, is_primary FROM resource_files WHERE id = ? AND resource_id = ?`,
     [fileId, resourceId],
   );
   if (!file) return { ok: false, status: 404, message: "File not found." };
 
-  run(`DELETE FROM resource_files WHERE id = ?`, [fileId]);
+  await run(`DELETE FROM resource_files WHERE id = ?`, [fileId]);
   if (file.is_primary === 1) {
-    const next = one<{ id: string }>(
+    const next = await one<{ id: string }>(
       `SELECT id FROM resource_files WHERE resource_id = ? ORDER BY created_at LIMIT 1`,
       [resourceId],
     );
-    if (next) run(`UPDATE resource_files SET is_primary = 1 WHERE id = ?`, [next.id]);
+    if (next) await run(`UPDATE resource_files SET is_primary = 1 WHERE id = ?`, [next.id]);
   }
   await deleteStoredFile(file.storage_key);
   return { ok: true };

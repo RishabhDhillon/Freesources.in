@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 export default async function ContributePage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const user = await getCurrentUser();
-  const options = getFilterOptions();
+  const options = await getFilterOptions();
 
   return (
     <>

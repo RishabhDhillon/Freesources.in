@@ -89,12 +89,12 @@ async function cleanupStaging(jobId: string): Promise<void> {
 }
 
 /** Removes keys from the job payload (used to drop a document password). */
-function dropPayloadKeys(jobId: string, keys: string[]): void {
-  const job = getJobRecord(jobId);
+async function dropPayloadKeys(jobId: string, keys: string[]): Promise<void> {
+  const job = await getJobRecord(jobId);
   if (!job) return;
   const payload = parsePayload(job);
   for (const key of keys) delete payload[key];
-  run("UPDATE ingestion_jobs SET payload = ?, updated_at = datetime('now') WHERE id = ?", [
+  await run("UPDATE ingestion_jobs SET payload = ?, updated_at = datetime('now') WHERE id = ?", [
     JSON.stringify(payload),
     jobId,
   ]);
@@ -150,14 +150,14 @@ function sourceFilenameFromUrl(url: unknown): string | null {
 async function stageFetched(job: JobRecord, bytes: Buffer, finalUrl: string): Promise<void> {
   const hash = sha256(bytes);
   await storage().put(stagingKey(job.id), bytes);
-  updatePayload(job.id, {
+  await updatePayload(job.id, {
     stagedKey: stagingKey(job.id),
     sha256: hash,
     sizeBytes: bytes.byteLength,
     finalUrl,
     fetchedAt: new Date().toISOString(),
   });
-  advanceJob(job.id, {
+  await advanceJob(job.id, {
     progress: progressFor("validating"),
     message: `Downloaded ${Math.round(bytes.byteLength / 1024)} KB (SHA-256 ${hash.slice(0, 12)}…).`,
   });
@@ -166,36 +166,36 @@ async function stageFetched(job: JobRecord, bytes: Buffer, finalUrl: string): Pr
 async function downloading(job: JobRecord): Promise<void> {
   const payload = parsePayload(job);
   const candidate = job.candidate_id
-    ? one<{ url: string }>("SELECT url FROM discovered_candidates WHERE id = ?", [job.candidate_id])
+    ? await one<{ url: string }>("SELECT url FROM discovered_candidates WHERE id = ?", [job.candidate_id])
     : undefined;
   const url = typeof payload.sourceUrl === "string" ? payload.sourceUrl : candidate?.url;
   if (!url) throw new Error("Job has no source URL.");
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const maxBytes = Math.max(1, Number(settings.max_download_mb)) * 1024 * 1024;
   // Only the autonomous crawler is bound by robots.txt as a hard stop. A URL an
   // administrator submitted explicitly is fetched under the admin policy, with
   // the robots warning recorded rather than turned into a rejection.
   const importMode = typeof payload.importMode === "string" ? payload.importMode : "crawl";
   const robotsPolicy = importMode === "crawl" ? "crawler" : "admin";
-  recordEvent(job.id, "downloading", "running", `Fetching ${url}`, "info", { importMode });
+  await recordEvent(job.id, "downloading", "running", `Fetching ${url}`, "info", { importMode });
 
   const drive = parseDriveUrl(url);
   if (drive) {
     try {
       const file = await downloadDriveFile(drive, { maxBytes });
-      updatePayload(job.id, {
+      await updatePayload(job.id, {
         importMethod: "google_drive_api",
         originalFilename: file.filename,
         driveFileId: file.fileId,
         driveMetadata: { mimeType: file.mimeType, sizeBytes: file.sizeBytes },
       });
-      recordEvent(job.id, "downloading", "running", `Fetched ${file.filename} through the Google Drive API.`);
+      await recordEvent(job.id, "downloading", "running", `Fetched ${file.filename} through the Google Drive API.`);
       await stageFetched(job, file.bytes, file.finalUrl);
       return;
     } catch (error) {
       if (error instanceof DriveError) {
-        applyOutcome(job.id, outcomeForDriveError(error), error.message, {
+        await applyOutcome(job.id, outcomeForDriveError(error), error.message, {
           reason: error.reason,
           retryable: error.retryable,
           level: "warn",
@@ -209,9 +209,9 @@ async function downloading(job: JobRecord): Promise<void> {
 
   const fetched = await fetchPdf(url, { maxBytes, robotsPolicy });
   if (fetched.robotsWarning) {
-    recordEvent(job.id, "downloading", "running", fetched.robotsWarning, "warn", { robotsPolicy });
+    await recordEvent(job.id, "downloading", "running", fetched.robotsWarning, "warn", { robotsPolicy });
   }
-  updatePayload(job.id, { importMethod: importMode === "manual_upload" ? "manual_upload" : "http" });
+  await updatePayload(job.id, { importMethod: importMode === "manual_upload" ? "manual_upload" : "http" });
   await stageFetched(job, fetched.bytes, fetched.finalUrl);
 }
 
@@ -225,13 +225,13 @@ async function validating(job: JobRecord): Promise<void> {
   // simply locked. With a password supplied we continue; without one the job
   // waits with a dedicated outcome so an administrator can supply it.
   if (inspection.encrypted) {
-    updatePayload(job.id, {
+    await updatePayload(job.id, {
       pageCount: inspection.pageCount,
       encrypted: true,
       riskyMarkers: inspection.riskyMarkers,
     });
     if (!password) {
-      applyOutcome(
+      await applyOutcome(
         job.id,
         "needs_authorization",
         "The PDF is encrypted. It is not corrupt: supply the document password to continue, or upload an unlocked copy.",
@@ -243,7 +243,7 @@ async function validating(job: JobRecord): Promise<void> {
       );
       return;
     }
-    advanceJob(job.id, {
+    await advanceJob(job.id, {
       progress: progressFor("safety_check"),
       message: `Encrypted PDF unlocked with the administrator-supplied password${inspection.pageCount ? ` · ${inspection.pageCount} pages` : ""}.`,
       detail: { encrypted: true, pageCount: inspection.pageCount },
@@ -252,13 +252,13 @@ async function validating(job: JobRecord): Promise<void> {
   }
 
   if (inspection.valid) {
-    updatePayload(job.id, {
+    await updatePayload(job.id, {
       pageCount: inspection.pageCount,
       encrypted: false,
       riskyMarkers: inspection.riskyMarkers,
       truncated: inspection.truncated,
     });
-    advanceJob(job.id, {
+    await advanceJob(job.id, {
       progress: progressFor("safety_check"),
       message: `Valid PDF · ${inspection.pageCount} page${inspection.pageCount === 1 ? "" : "s"}.`,
     });
@@ -275,7 +275,7 @@ async function validating(job: JobRecord): Promise<void> {
     const originalKey = `derivatives/${originalHash.slice(0, 2)}/${originalHash}-original.pdf`;
     await storage().put(originalKey, bytes);
     await storage().put(repairedKey, repair.bytes);
-    run(
+    await run(
       `INSERT INTO document_repairs (id, job_id, method, status, original_storage_key, original_sha256,
          derivative_storage_key, derivative_sha256, size_bytes, page_count, original_page_count, notes)
        VALUES (?, ?, 'ghostscript', 'applied', ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -292,7 +292,7 @@ async function validating(job: JobRecord): Promise<void> {
         repair.notes,
       ],
     );
-    updatePayload(job.id, {
+    await updatePayload(job.id, {
       stagedKey: repairedKey,
       sha256: repairedHash,
       sizeBytes: repair.sizeBytes,
@@ -303,19 +303,19 @@ async function validating(job: JobRecord): Promise<void> {
       repairNotes: repair.notes,
       riskyMarkers: inspection.riskyMarkers,
     });
-    recordEvent(job.id, "validating", "running", repair.notes, "warn", {
+    await recordEvent(job.id, "validating", "running", repair.notes, "warn", {
       originalKey,
       repairedKey,
       pageCount: repair.pageCount,
     });
-    advanceJob(job.id, {
+    await advanceJob(job.id, {
       progress: progressFor("safety_check"),
       message: `The PDF was damaged and has been rebuilt (${repair.pageCount} pages). The original is preserved unchanged.`,
     });
     return;
   }
 
-  applyOutcome(
+  await applyOutcome(
     job.id,
     "invalid_document",
     `The file could not be opened as a PDF: ${inspection.reason ?? "unreadable file"}. ${
@@ -350,7 +350,7 @@ async function safetyCheck(job: JobRecord): Promise<void> {
   const benign = risky.filter((marker) => BENIGN_PDF_MARKERS.has(marker));
 
   if (blocking.length > 0) {
-    applyOutcome(
+    await applyOutcome(
       job.id,
       "quarantined",
       `The PDF contains active content (${blocking.join(", ")}). It is quarantined until an administrator reviews it; nothing is served.`,
@@ -358,7 +358,7 @@ async function safetyCheck(job: JobRecord): Promise<void> {
     );
     return;
   }
-  advanceJob(job.id, {
+  await advanceJob(job.id, {
     progress: progressFor("text_extraction"),
     message: benign.length
       ? `No scripts, launch actions or embedded files detected (hyperlinks present: ${benign.join(", ")}).`
@@ -376,7 +376,7 @@ async function textExtraction(job: JobRecord): Promise<void> {
 
   // A wrong password is an access problem, not a broken document.
   if (error && /password/i.test(error)) {
-    applyOutcome(job.id, "needs_authorization", error, {
+    await applyOutcome(job.id, "needs_authorization", error, {
       reason: "pdf_password_rejected",
       level: "warn",
       detail: { encrypted: true, ocr: ocr.engines },
@@ -398,7 +398,7 @@ async function textExtraction(job: JobRecord): Promise<void> {
   }
 
   await storage().put(stagingTextKey(job.id), Buffer.from(analysis.text, "utf8"));
-  updatePayload(job.id, {
+  await updatePayload(job.id, {
     textKey: stagingTextKey(job.id),
     textChars: analysis.text.length,
     textError: error,
@@ -412,7 +412,7 @@ async function textExtraction(job: JobRecord): Promise<void> {
     documentType: evidence.documentType,
     coversSemesters: evidence.coversSemesters,
   });
-  advanceJob(job.id, {
+  await advanceJob(job.id, {
     progress: progressFor("ai_classification"),
     message: scannedLikely
       ? `Accepted as a scanned document (${analysis.textPages}/${pageCount ?? "?"} pages with a text layer). ${error ?? ""}`.trim()
@@ -433,8 +433,8 @@ async function textExtraction(job: JobRecord): Promise<void> {
 async function aiClassification(job: JobRecord): Promise<void> {
   const payload = parsePayload(job);
   if (!aiConfig().configured) {
-    updatePayload(job.id, { aiSkipped: true });
-    advanceJob(job.id, {
+    await updatePayload(job.id, { aiSkipped: true });
+    await advanceJob(job.id, {
       progress: progressFor("duplicate_check"),
       message: "AI classification skipped: no provider is configured (set AI_API_KEY to enable it).",
     });
@@ -468,15 +468,15 @@ async function aiClassification(job: JobRecord): Promise<void> {
       sourceDomain,
       subjectName: typeof payload.subjectName === "string" ? payload.subjectName : null,
     });
-    updatePayload(job.id, { ai: classification });
-    advanceJob(job.id, {
+    await updatePayload(job.id, { ai: classification });
+    await advanceJob(job.id, {
       progress: progressFor("duplicate_check"),
       message: `AI classified the document with ${Math.round(classification.confidence * 100)}% confidence.`,
       detail: classification,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "AI classification failed.";
-    advanceJob(job.id, {
+    await advanceJob(job.id, {
       progress: progressFor("duplicate_check"),
       message: `AI classification unavailable: ${message.slice(0, 200)}`,
     });
@@ -488,22 +488,22 @@ async function duplicateCheck(job: JobRecord): Promise<void> {
   const hash = String(payload.sha256 ?? "");
   if (!hash) throw new Error("Job is missing its content hash.");
 
-  const existing = one<{ id: string; original_filename: string }>(
+  const existing = await one<{ id: string; original_filename: string }>(
     "SELECT id, original_filename FROM document_assets WHERE sha256 = ?",
     [hash],
   );
 
   if (existing) {
-    if (job.candidate_id) run("UPDATE discovered_candidates SET status='duplicate' WHERE id = ?", [job.candidate_id]);
+    if (job.candidate_id) await run("UPDATE discovered_candidates SET status='duplicate' WHERE id = ?", [job.candidate_id]);
     await cleanupStaging(job.id);
-    run("UPDATE ingestion_jobs SET asset_id = ? WHERE id = ?", [existing.id, job.id]);
-    applyOutcome(
+    await run("UPDATE ingestion_jobs SET asset_id = ? WHERE id = ?", [existing.id, job.id]);
+    await applyOutcome(
       job.id,
       "duplicate",
       `Duplicate document prevented: identical file already stored as "${existing.original_filename}".`,
       { reason: "sha256_match", level: "warn", detail: { assetId: existing.id, sha256: hash } },
     );
-    setJobStage(job.id, "duplicate_check", { progress: progressFor("duplicate_check") });
+    await setJobStage(job.id, "duplicate_check", { progress: progressFor("duplicate_check") });
     return;
   }
 
@@ -521,7 +521,7 @@ async function duplicateCheck(job: JobRecord): Promise<void> {
 
   const assetId = randomUUID();
   const evidence = (payload.evidence ?? {}) as { documentType?: string; coversSemesters?: number[] };
-  run(
+  await run(
     `INSERT INTO document_assets (id, sha256, original_filename, mime_type, size_bytes, page_count, storage_key,
        source_url, source_domain, rights, text_content, document_type, covers_semesters, fetched_at,
        import_method, text_pages, is_scanned)
@@ -549,17 +549,17 @@ async function duplicateCheck(job: JobRecord): Promise<void> {
     ],
   );
 
-  run(
+  await run(
     `INSERT INTO document_versions (id, asset_id, kind, storage_key, size_bytes, sha256, page_count, valid)
      VALUES (?, ?, 'original', ?, ?, ?, ?, 1)`,
     [randomUUID(), assetId, key, bytes.byteLength, hash, typeof payload.pageCount === "number" ? payload.pageCount : null],
   );
 
-  run("UPDATE ingestion_jobs SET asset_id = ? WHERE id = ?", [assetId, job.id]);
+  await run("UPDATE ingestion_jobs SET asset_id = ? WHERE id = ?", [assetId, job.id]);
   // Link any repair performed before the asset existed to the stored asset.
-  run("UPDATE document_repairs SET asset_id = ? WHERE job_id = ?", [assetId, job.id]);
+  await run("UPDATE document_repairs SET asset_id = ? WHERE job_id = ?", [assetId, job.id]);
   await cleanupStaging(job.id);
-  advanceJob(job.id, {
+  await advanceJob(job.id, {
     progress: progressFor("optimization"),
     message: "New document stored; no duplicate found.",
     detail: { assetId, sha256: hash },
@@ -567,12 +567,12 @@ async function duplicateCheck(job: JobRecord): Promise<void> {
 }
 
 async function optimization(job: JobRecord): Promise<void> {
-  const settings = getSettings();
+  const settings = await getSettings();
   const profile = isProfile(settings.compression_profile) ? settings.compression_profile : "balanced";
   const payload = parsePayload(job);
   if (!job.asset_id) throw new Error("Job has no asset to optimise.");
 
-  const original = one<{ size_bytes: number; page_count: number | null }>(
+  const original = await one<{ size_bytes: number; page_count: number | null }>(
     "SELECT size_bytes, page_count FROM document_assets WHERE id = ?",
     [job.asset_id],
   );
@@ -584,7 +584,7 @@ async function optimization(job: JobRecord): Promise<void> {
   if (result.status === "optimized") {
     const key = `derivatives/${String(payload.sha256).slice(0, 2)}/${String(payload.sha256)}-optimized.pdf`;
     await storage().put(key, result.bytes);
-    run(
+    await run(
       `INSERT INTO document_versions (id, asset_id, kind, storage_key, size_bytes, sha256, profile, page_count, valid, notes)
        VALUES (?, ?, 'optimized', ?, ?, ?, ?, ?, 1, ?)
        ON CONFLICT(asset_id, kind) DO UPDATE SET
@@ -601,7 +601,7 @@ async function optimization(job: JobRecord): Promise<void> {
         result.note,
       ],
     );
-    advanceJob(job.id, {
+    await advanceJob(job.id, {
       progress: progressFor("naming"),
       message: `Optimised derivative created: ${original.size_bytes} → ${result.sizeBytes} bytes (${result.savingPercent}% smaller).`,
       detail: { profile, savingPercent: result.savingPercent },
@@ -609,8 +609,8 @@ async function optimization(job: JobRecord): Promise<void> {
     return;
   }
 
-  recordEvent(job.id, "optimization", "running", result.reason, result.status === "failed" ? "warn" : "info", { profile, status: result.status });
-  advanceJob(job.id, {
+  await recordEvent(job.id, "optimization", "running", result.reason, result.status === "failed" ? "warn" : "info", { profile, status: result.status });
+  await advanceJob(job.id, {
     progress: progressFor("naming"),
     message: "No optimised derivative was accepted; the original remains the serving version.",
     detail: { profile, status: result.status, reason: result.reason },
@@ -667,8 +667,8 @@ async function naming(job: JobRecord): Promise<void> {
     year: yearSource,
   });
 
-  updatePayload(job.id, { suggestedName });
-  advanceJob(job.id, { progress: progressFor("metadata"), message: `Proposed filename: ${suggestedName}` });
+  await updatePayload(job.id, { suggestedName });
+  await advanceJob(job.id, { progress: progressFor("metadata"), message: `Proposed filename: ${suggestedName}` });
 }
 
 async function metadata(job: JobRecord): Promise<void> {
@@ -758,16 +758,16 @@ async function metadata(job: JobRecord): Promise<void> {
   // the job was queued as a syllabus; an unclassified document keeps its request.
   const resolvedKind = typeof metadata.kind === "string" ? metadata.kind : context.kind;
   const alignment = KIND_CATEGORY[resolvedKind]
-    ? { kind: resolvedKind, categorySlug: categoryForKind(resolvedKind) }
+    ? { kind: resolvedKind, categorySlug: await categoryForKind(resolvedKind) }
     : {};
 
-  updatePayload(job.id, { metadata, ...alignment });
-  setJobStage(job.id, "awaiting_approval", { state: "awaiting_approval", progress: 92 });
+  await updatePayload(job.id, { metadata, ...alignment });
+  await setJobStage(job.id, "awaiting_approval", { state: "awaiting_approval", progress: 92 });
 
   // A document only reaches `verified` when nothing about it contradicts the
   // metadata. Low confidence, a scan with no text layer, a semester mismatch or
   // an unclassified document all mean "a human decides" — never "reject".
-  const settings = getSettings();
+  const settings = await getSettings();
   const threshold = Math.max(0, Math.min(1, Number(settings.ai_review_threshold ?? 0.45)));
   const confidence = Number(metadata.confidence ?? 0);
   const filedSemester = Number(metadata.semester);
@@ -788,25 +788,25 @@ async function metadata(job: JobRecord): Promise<void> {
   }
 
   if (reasons.length) {
-    applyOutcome(job.id, "awaiting_review", `Needs a human decision: ${reasons.join(" ")}`, {
+    await applyOutcome(job.id, "awaiting_review", `Needs a human decision: ${reasons.join(" ")}`, {
       level: "warn",
       detail: { confidence, threshold, scanned: payload.scannedLikely === true },
     });
   } else {
-    applyOutcome(job.id, "verified", "Processed and verified against the document; waiting for administrator approval.", {
+    await applyOutcome(job.id, "verified", "Processed and verified against the document; waiting for administrator approval.", {
       detail: { confidence, threshold },
     });
   }
 
   // A document password is only needed while reading the file. Do not keep it
   // in the job payload after processing.
-  dropPayloadKeys(job.id, ["pdfPassword"]);
+  await dropPayloadKeys(job.id, ["pdfPassword"]);
 }
 
 async function uploading(job: JobRecord): Promise<void> {
   const payload = parsePayload(job);
   if (!job.asset_id) throw new Error("Job has no asset to upload.");
-  const version = one<{ storage_key: string; size_bytes: number }>(
+  const version = await one<{ storage_key: string; size_bytes: number }>(
     `SELECT storage_key, size_bytes FROM document_versions WHERE asset_id = ? ORDER BY kind='optimized' DESC LIMIT 1`,
     [job.asset_id],
   );
@@ -815,15 +815,15 @@ async function uploading(job: JobRecord): Promise<void> {
   const bytes = await storage().get(version.storage_key);
   const name = String((payload.metadata as Record<string, unknown> | undefined)?.filename ?? "document.pdf");
   const served = await storePdfBuffer(bytes, name);
-  updatePayload(job.id, { servedKey: served.storageKey, servedSize: served.sizeBytes });
-  advanceJob(job.id, { progress: progressFor("indexing"), message: "Serving copy written to the site file store." });
+  await updatePayload(job.id, { servedKey: served.storageKey, servedSize: served.sizeBytes });
+  await advanceJob(job.id, { progress: progressFor("indexing"), message: "Serving copy written to the site file store." });
 }
 
-function uniqueSlug(base: string): string {
+async function uniqueSlug(base: string): Promise<string> {
   const clean = slugify(base) || "document";
   let candidate = clean;
   let suffix = 1;
-  while (one("SELECT id FROM resources WHERE slug = ?", [candidate])) {
+  while (await one("SELECT id FROM resources WHERE slug = ?", [candidate])) {
     suffix += 1;
     candidate = `${clean}-${suffix}`;
   }
@@ -835,7 +835,7 @@ async function indexing(job: JobRecord): Promise<void> {
   const context = requireContext(payload);
   const metadata = (payload.metadata ?? {}) as Record<string, unknown>;
 
-  const subject = one<{
+  const subject = await one<{
     id: string;
     university_id: string;
     programme_id: string;
@@ -852,23 +852,23 @@ async function indexing(job: JobRecord): Promise<void> {
   // collection publishes under Previous Year Papers instead of Syllabus.
   const requestedCategory = typeof payload.categorySlug === "string" ? payload.categorySlug : "syllabus";
   const category =
-    one<{ id: string }>("SELECT id FROM categories WHERE slug = ?", [requestedCategory]) ??
-    one<{ id: string }>("SELECT id FROM categories WHERE slug = 'syllabus'");
+    await one<{ id: string }>("SELECT id FROM categories WHERE slug = ?", [requestedCategory]) ??
+    await one<{ id: string }>("SELECT id FROM categories WHERE slug = 'syllabus'");
   if (!category) throw new Error("The syllabus category is missing.");
 
-  const existing = one<{ id: string }>("SELECT id FROM resources WHERE id = ?", [job.published_resource_id ?? ""]);
+  const existing = await one<{ id: string }>("SELECT id FROM resources WHERE id = ?", [job.published_resource_id ?? ""]);
   let resourceId = existing?.id;
 
   if (!resourceId) {
     resourceId = randomUUID();
     const title = String(metadata.title ?? `${subject.name} — Syllabus`);
-    run(
+    await run(
       `INSERT INTO resources (id, slug, title, description, subject_id, category_id, university_id, programme_id,
          branch_id, semester, session, status, contributor_name, uploaded_by, is_sample)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, NULL, 0)`,
       [
         resourceId,
-        uniqueSlug(title),
+        await uniqueSlug(title),
         title,
         `Acquired from ${String(payload.finalUrl ?? "an external source")} and reviewed by an administrator.`,
         subject.id,
@@ -881,17 +881,17 @@ async function indexing(job: JobRecord): Promise<void> {
         "FreeResources acquisition",
       ],
     );
-    run("UPDATE ingestion_jobs SET published_resource_id = ? WHERE id = ?", [resourceId, job.id]);
+    await run("UPDATE ingestion_jobs SET published_resource_id = ? WHERE id = ?", [resourceId, job.id]);
   }
 
   const servedKey = typeof payload.servedKey === "string" ? payload.servedKey : null;
   if (servedKey) {
-    const already = one<{ id: string }>("SELECT id FROM resource_files WHERE resource_id = ? AND storage_key = ?", [
+    const already = await one<{ id: string }>("SELECT id FROM resource_files WHERE resource_id = ? AND storage_key = ?", [
       resourceId,
       servedKey,
     ]);
     if (!already) {
-      run(
+      await run(
         `INSERT INTO resource_files (id, resource_id, storage_key, original_name, mime_type, size_bytes, label, is_primary)
          VALUES (?, ?, ?, ?, 'application/pdf', ?, 'Acquisition copy', 1)`,
         [
@@ -905,7 +905,7 @@ async function indexing(job: JobRecord): Promise<void> {
     }
   }
 
-  advanceJob(job.id, { progress: progressFor("publishing"), message: "Indexed against the canonical subject." });
+  await advanceJob(job.id, { progress: progressFor("publishing"), message: "Indexed against the canonical subject." });
 }
 
 export function parseUnits(text: string): { unitNo: number; title: string | null; topics: string }[] {
@@ -936,13 +936,13 @@ async function publishing(job: JobRecord): Promise<void> {
   const metadata = (payload.metadata ?? {}) as Record<string, unknown>;
   if (!job.published_resource_id) throw new Error("The draft resource record is missing.");
 
-  run("UPDATE resources SET status='published', published_at=datetime('now'), updated_at=datetime('now') WHERE id = ?", [
+  await run("UPDATE resources SET status='published', published_at=datetime('now'), updated_at=datetime('now') WHERE id = ?", [
     job.published_resource_id,
   ]);
 
   if (context.curriculumId) {
     const stored = job.asset_id
-      ? one<{ text_content: string | null; page_count: number | null }>(
+      ? await one<{ text_content: string | null; page_count: number | null }>(
           "SELECT text_content, page_count FROM document_assets WHERE id = ?",
           [job.asset_id],
         )
@@ -956,14 +956,14 @@ async function publishing(job: JobRecord): Promise<void> {
     const versionStatus = autoUnits.length > 0 || pageCount <= 12 ? "verified" : "in_review";
     // One verified version per source document. A replacement document creates a
     // new version and leaves the previous one intact as history.
-    const existing = one<{ id: string }>(
+    const existing = await one<{ id: string }>(
       "SELECT id FROM syllabus_versions WHERE source_asset_id = ? LIMIT 1",
       [job.asset_id],
     );
     let versionId = existing?.id;
     if (!versionId) {
       versionId = randomUUID();
-      run(
+      await run(
         `INSERT INTO syllabus_versions (id, curriculum_id, subject_id, version_label, academic_year, regulation,
            status, source_asset_id, confidence, verified_by, verified_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
@@ -982,7 +982,7 @@ async function publishing(job: JobRecord): Promise<void> {
       );
 
       if (versionStatus === "in_review") {
-        recordEvent(
+        await recordEvent(
           job.id,
           "publishing",
           "running",
@@ -991,7 +991,7 @@ async function publishing(job: JobRecord): Promise<void> {
         );
       }
       for (const unit of autoUnits) {
-        run(
+        await run(
           `INSERT INTO syllabus_units (id, syllabus_version_id, subject_id, unit_no, title, topics, page_ref)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
           [randomUUID(), versionId, context.subjectId, unit.unitNo, unit.title, unit.topics, null],
@@ -1000,12 +1000,12 @@ async function publishing(job: JobRecord): Promise<void> {
     }
   }
 
-  run(
+  await run(
     `UPDATE ingestion_jobs SET state='completed', stage='completed', progress=100, completed_at=datetime('now'),
         lease_owner=NULL, lease_expires_at=NULL, updated_at=datetime('now') WHERE id = ?`,
     [job.id],
   );
-  recordEvent(job.id, "completed", "completed", "Document published to the public library.", "info", {
+  await recordEvent(job.id, "completed", "completed", "Document published to the public library.", "info", {
     resourceId: job.published_resource_id,
   });
 }
@@ -1013,47 +1013,47 @@ async function publishing(job: JobRecord): Promise<void> {
 /* --------------------------------------------------------------- dispatcher */
 
 export async function processJob(jobId: string): Promise<void> {
-  const job = getJobRecord(jobId);
+  const job = await getJobRecord(jobId);
   if (!job) return;
 
   const runStage = async (): Promise<void> => {
     switch (job.stage as Stage) {
       case "selected":
-        advanceJob(job.id, { progress: progressFor("downloading"), message: "Candidate accepted by an administrator." });
+        await advanceJob(job.id, { progress: progressFor("downloading"), message: "Candidate accepted by an administrator." });
         return;
       case "downloading":
-        return downloading(job);
+        return await downloading(job);
       case "validating":
-        return validating(job);
+        return await validating(job);
       case "safety_check":
-        return safetyCheck(job);
+        return await safetyCheck(job);
       case "text_extraction":
-        return textExtraction(job);
+        return await textExtraction(job);
       case "ai_classification":
-        return aiClassification(job);
+        return await aiClassification(job);
       case "duplicate_check":
-        return duplicateCheck(job);
+        return await duplicateCheck(job);
       case "optimization":
-        return optimization(job);
+        return await optimization(job);
       case "naming":
-        return naming(job);
+        return await naming(job);
       case "metadata":
-        return metadata(job);
+        return await metadata(job);
       case "uploading":
-        return uploading(job);
+        return await uploading(job);
       case "indexing":
-        return indexing(job);
+        return await indexing(job);
       case "publishing":
-        return publishing(job);
+        return await publishing(job);
       case "awaiting_approval":
-        setJobState(job.id, "awaiting_approval", "Waiting for administrator approval.");
+        await setJobState(job.id, "awaiting_approval", "Waiting for administrator approval.");
         return;
       case "awaiting_selection":
-        setJobState(job.id, "needs_review", "Waiting for an administrator to select this candidate.");
+        await setJobState(job.id, "needs_review", "Waiting for an administrator to select this candidate.");
         return;
       default: {
         const next = Math.min(stageIndex(job.stage as Stage) + 1, STAGES.length - 1);
-        advanceJob(job.id, { progress: progressFor(STAGES[next]), message: "Stage recorded." });
+        await advanceJob(job.id, { progress: progressFor(STAGES[next]), message: "Stage recorded." });
       }
     }
   };
@@ -1068,23 +1068,23 @@ export async function processJob(jobId: string): Promise<void> {
       if (retryable && job.attempt < job.max_attempts) {
         // Record what happened without ending the job: the durable queue still
         // schedules the next attempt with backoff.
-        run(
+        await run(
           `UPDATE ingestion_jobs SET outcome=?, outcome_detail=?, retryable=1, updated_at=datetime('now') WHERE id=?`,
           [outcome, JSON.stringify({ reason: error.reason, recovery: OUTCOME_RECOVERY[outcome] }), job.id],
         );
-        failJob(job.id, message, true);
+        await failJob(job.id, message, true);
         return;
       }
-      applyOutcome(job.id, outcome, message, { reason: error.reason, retryable: false, level: "error" });
+      await applyOutcome(job.id, outcome, message, { reason: error.reason, retryable: false, level: "error" });
       return;
     }
-    failJob(job.id, message, true);
+    await failJob(job.id, message, true);
   }
 }
 
 /** Administrator approval: jump to uploading and let the worker finish. */
-export function approveJob(jobId: string, userId: string, overrides: Record<string, unknown> = {}): void {
-  const job = getJobRecord(jobId);
+export async function approveJob(jobId: string, userId: string, overrides: Record<string, unknown> = {}): Promise<void> {
+  const job = await getJobRecord(jobId);
   if (!job) throw new Error("Job not found.");
   if (!["awaiting_approval", "needs_review"].includes(job.state)) {
     throw new Error("Only documents awaiting approval or review can be approved.");
@@ -1100,50 +1100,50 @@ export function approveJob(jobId: string, userId: string, overrides: Record<stri
     );
     // The metadata stage already ran, so an approval-time edit must also update
     // the effective metadata that publishing reads — not just the admin layer.
-    updatePayload(jobId, {
+    await updatePayload(jobId, {
       adminMetadata: { ...((payload.adminMetadata as object) ?? {}), ...clean },
       metadata: { ...((payload.metadata as Record<string, unknown>) ?? {}), ...clean },
     });
   }
-  run(
+  await run(
     `UPDATE ingestion_jobs SET stage='uploading', state='queued', progress=94, approved_by=?,
         outcome=NULL, outcome_detail=NULL, retryable=NULL,
         next_run_at=datetime('now'), lease_owner=NULL, lease_expires_at=NULL, updated_at=datetime('now')
       WHERE id=?`,
     [userId, jobId],
   );
-  recordEvent(jobId, "uploading", "queued", "Approved by an administrator; completing storage and publication.");
+  await recordEvent(jobId, "uploading", "queued", "Approved by an administrator; completing storage and publication.");
 }
 
-export function rejectJob(jobId: string, userId: string, reason: string): void {
-  const job = getJobRecord(jobId);
+export async function rejectJob(jobId: string, userId: string, reason: string): Promise<void> {
+  const job = await getJobRecord(jobId);
   if (!job) throw new Error("Job not found.");
-  run(
+  await run(
     `UPDATE ingestion_jobs SET last_error=?, approved_by=?, lease_owner=NULL,
         lease_expires_at=NULL, updated_at=datetime('now') WHERE id=?`,
     [reason.slice(0, 500), userId, jobId],
   );
   // Rejection is an outcome, not a silent state change: the pipeline list has to
   // show why the document stopped, next to the other distinct outcomes.
-  applyOutcome(jobId, "rejected", `Rejected by an administrator: ${reason}`, {
+  await applyOutcome(jobId, "rejected", `Rejected by an administrator: ${reason}`, {
     reason,
     level: "warn",
     detail: { rejectedBy: userId },
   });
 }
 
-export function unpublishResource(jobId: string, userId: string): void {
-  const job = getJobRecord(jobId);
+export async function unpublishResource(jobId: string, userId: string): Promise<void> {
+  const job = await getJobRecord(jobId);
   if (!job) throw new Error("Job not found.");
   if (!job.published_resource_id) throw new Error("This job has no published resource.");
-  run("UPDATE resources SET status='draft', published_at=NULL, updated_at=datetime('now') WHERE id = ?", [
+  await run("UPDATE resources SET status='draft', published_at=NULL, updated_at=datetime('now') WHERE id = ?", [
     job.published_resource_id,
   ]);
-  recordEvent(jobId, job.stage, "paused", `Unpublished by administrator ${userId}.`);
+  await recordEvent(jobId, job.stage, "paused", `Unpublished by administrator ${userId}.`);
 }
 
-export function documentListForCurriculum(curriculumId: string) {
-  return all<{ id: string; filename: string; size_bytes: number }>(
+export async function documentListForCurriculum(curriculumId: string) {
+  return await all<{ id: string; filename: string; size_bytes: number }>(
     `SELECT a.id, a.original_filename AS filename, a.size_bytes
        FROM syllabus_versions sv JOIN document_assets a ON a.id=sv.source_asset_id
       WHERE sv.curriculum_id = ?`,
@@ -1162,16 +1162,16 @@ const KIND_CATEGORY: Record<string, string[]> = {
   "lab-manual": ["lab-manual", "practical-files"],
 };
 
-function categoryForKind(kind: string): string {
+async function categoryForKind(kind: string): Promise<string> {
   const candidates = KIND_CATEGORY[kind] ?? ["syllabus"];
   for (const slug of candidates) {
-    if (one<{ id: string }>("SELECT id FROM categories WHERE slug = ?", [slug])) return slug;
+    if (await one<{ id: string }>("SELECT id FROM categories WHERE slug = ?", [slug])) return slug;
   }
   return "syllabus";
 }
 
-function subjectContext(subjectId: string) {
-  const subject = one<{
+async function subjectContext(subjectId: string) {
+  const subject = await one<{
     id: string;
     name: string;
     code: string | null;
@@ -1214,18 +1214,18 @@ export type ManualUploadInput = {
  */
 export async function startManualUpload(input: ManualUploadInput): Promise<{ jobId: string }> {
   if (!input.bytes.byteLength) throw new Error("The uploaded file is empty.");
-  const settings = getSettings();
+  const settings = await getSettings();
   const maxBytes = Math.max(1, Number(settings.max_download_mb)) * 1024 * 1024;
   if (input.bytes.byteLength > maxBytes) {
     throw new Error(`The upload is larger than the ${Math.round(maxBytes / 1024 / 1024)} MB limit.`);
   }
-  const subject = subjectContext(input.subjectId);
+  const subject = await subjectContext(input.subjectId);
   const kind = input.kind && KIND_CATEGORY[input.kind] ? input.kind : "syllabus";
   const filename = input.filename.replace(/[\\/:*?"<>|]+/g, "-").slice(0, 200) || "document.pdf";
   const stagedKey = `staging/manual-${randomUUID()}.pdf`;
   await storage().put(stagedKey, input.bytes);
 
-  const jobId = createJob({
+  const jobId = await createJob({
     stage: "validating",
     payload: {
       subjectId: subject.id,
@@ -1237,7 +1237,7 @@ export async function startManualUpload(input: ManualUploadInput): Promise<{ job
       branchSlug: subject.branch_slug,
       curriculumId: subject.curriculum_id,
       kind,
-      categorySlug: categoryForKind(kind),
+      categorySlug: await categoryForKind(kind),
       confidence: 1,
       importMode: "manual_upload",
       importMethod: "manual_upload",
@@ -1252,7 +1252,7 @@ export async function startManualUpload(input: ManualUploadInput): Promise<{ job
       importedBy: input.userId,
     },
   });
-  recordEvent(
+  await recordEvent(
     jobId,
     "validating",
     "queued",
@@ -1266,36 +1266,36 @@ export async function startManualUpload(input: ManualUploadInput): Promise<{ job
 }
 
 /** Supplies an authorized password for an encrypted PDF and re-runs validation. */
-export function supplyPdfPassword(jobId: string, password: string): void {
-  const job = getJobRecord(jobId);
+export async function supplyPdfPassword(jobId: string, password: string): Promise<void> {
+  const job = await getJobRecord(jobId);
   if (!job) throw new Error("Job not found.");
   if (!password) throw new Error("Enter the document password.");
   if (!["needs_review", "failed", "awaiting_approval"].includes(job.state)) {
     throw new Error("Only a document waiting for review can be unlocked.");
   }
-  updatePayload(jobId, { pdfPassword: password });
-  run(
+  await updatePayload(jobId, { pdfPassword: password });
+  await run(
     `UPDATE ingestion_jobs SET stage='validating', state='queued', attempt=0, outcome=NULL,
         outcome_detail=NULL, retryable=NULL, last_error=NULL, next_run_at=datetime('now'),
         lease_owner=NULL, lease_expires_at=NULL, updated_at=datetime('now') WHERE id=?`,
     [jobId],
   );
-  recordEvent(jobId, "validating", "queued", "Document password supplied by an administrator; re-checking the encrypted PDF.");
+  await recordEvent(jobId, "validating", "queued", "Document password supplied by an administrator; re-checking the encrypted PDF.");
 }
 
 /**
  * Quarantines a document so it is held for review and can never be published by
  * accident. Quarantine is deliberately not approval, retry or rejection.
  */
-export function quarantineJob(jobId: string, userId: string, reason: string): void {
-  const job = getJobRecord(jobId);
+export async function quarantineJob(jobId: string, userId: string, reason: string): Promise<void> {
+  const job = await getJobRecord(jobId);
   if (!job) throw new Error("Job not found.");
-  run(
+  await run(
     `UPDATE ingestion_jobs SET stage='awaiting_approval', state='needs_review', lease_owner=NULL,
         lease_expires_at=NULL, updated_at=datetime('now') WHERE id=?`,
     [jobId],
   );
-  applyOutcome(jobId, "quarantined", `Quarantined by an administrator: ${reason}`, {
+  await applyOutcome(jobId, "quarantined", `Quarantined by an administrator: ${reason}`, {
     reason,
     level: "warn",
     detail: { quarantinedBy: userId },
@@ -1303,28 +1303,28 @@ export function quarantineJob(jobId: string, userId: string, reason: string): vo
 }
 
 /** Moves a job into the human review queue at the approval stage. */
-export function moveToReview(jobId: string, userId: string, reason: string): void {
-  const job = getJobRecord(jobId);
+export async function moveToReview(jobId: string, userId: string, reason: string): Promise<void> {
+  const job = await getJobRecord(jobId);
   if (!job) throw new Error("Job not found.");
   if (job.state === "completed") throw new Error("Published documents cannot be moved back to review; unpublish first.");
-  run(
+  await run(
     `UPDATE ingestion_jobs SET stage='awaiting_approval', state='needs_review', lease_owner=NULL,
         lease_expires_at=NULL, updated_at=datetime('now') WHERE id=?`,
     [jobId],
   );
-  applyOutcome(jobId, "awaiting_review", `Moved to review by an administrator: ${reason}`, {
+  await applyOutcome(jobId, "awaiting_review", `Moved to review by an administrator: ${reason}`, {
     level: "warn",
     detail: { movedBy: userId },
   });
 }
 
 /** Bulk retry. Skips completed jobs instead of failing the whole batch. */
-export function retryJobs(jobIds: string[]): { retried: number; skipped: number } {
+export async function retryJobs(jobIds: string[]): Promise<{ retried: number; skipped: number }> {
   let retried = 0;
   let skipped = 0;
   for (const jobId of [...new Set(jobIds.filter(Boolean))]) {
     try {
-      retryJob(jobId, "Bulk retry requested by an administrator.");
+      await retryJob(jobId, "Bulk retry requested by an administrator.");
       retried += 1;
     } catch {
       skipped += 1;

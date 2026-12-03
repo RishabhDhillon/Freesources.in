@@ -66,8 +66,8 @@ const SUBJECT_ALIASES: Record<string, string[]> = {
   va: ["verbal ability"],
 };
 
-export function listSubjects(): SubjectRow[] {
-  return all<SubjectRow>(
+export async function listSubjects(): Promise<SubjectRow[]> {
+  return await all<SubjectRow>(
     `SELECT s.id, s.name, s.code, s.semester
        FROM subjects s JOIN universities u ON u.id = s.university_id
       WHERE u.slug = 'aktu' AND s.status = 'published' AND s.is_sample = 0
@@ -146,7 +146,8 @@ export function detectLimit(text: string): number {
   return Math.min(Math.max(value, 1), 25);
 }
 
-export function parseCommand(raw: string, subjects: SubjectRow[] = listSubjects()): ParsedCommand {
+export async function parseCommand(raw: string, subjectList: SubjectRow[] = []): Promise<ParsedCommand> {
+  const subjects = subjectList.length > 0 ? subjectList : await listSubjects();
   const text = raw.trim();
   const intent = detectIntent(text);
   const matched = subjects.find((subject) => matchesSubject(text, subject)) ?? null;

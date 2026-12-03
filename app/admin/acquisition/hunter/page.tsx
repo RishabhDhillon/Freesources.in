@@ -15,16 +15,16 @@ export default async function HunterPage({
   searchParams: Promise<{ run?: string; ok?: string; error?: string }>;
 }) {
   const { run: runId, ok, error } = await searchParams;
-  const runs = listRuns(12);
+  const runs = await listRuns(12);
   const activeRun = runId ?? runs[0]?.id;
-  const candidates = activeRun ? listCandidates(activeRun) : [];
-  const gaps = listCoverageGaps("aktu", 40);
-  const subjects = all<{ id: string; name: string; code: string | null; semester: number }>(
+  const candidates = activeRun ? await listCandidates(activeRun) : [];
+  const gaps = await listCoverageGaps("aktu", 40);
+  const subjects = await all<{ id: string; name: string; code: string | null; semester: number }>(
     `SELECT s.id, s.name, s.code, s.semester FROM subjects s JOIN universities u ON u.id=s.university_id
       WHERE u.slug='aktu' AND s.status='published' ORDER BY s.semester, s.name LIMIT 400`,
   );
   const providers = searchProviders();
-  const settings = one<{ value: string }>("SELECT value FROM acquisition_settings WHERE key='auto_select_threshold'");
+  const settings = await one<{ value: string }>("SELECT value FROM acquisition_settings WHERE key='auto_select_threshold'");
   const threshold = Number(settings?.value ?? 0.75);
 
   return (

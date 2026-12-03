@@ -11,7 +11,7 @@ import { CATEGORY_GROUPS } from "@/lib/site";
 import type { SearchParams } from "@/lib/params";
 import { first } from "@/lib/params";
 
-export default function ResourceBrowser({
+export default async function ResourceBrowser({
   filters,
   searchParams,
   basePath,
@@ -20,9 +20,9 @@ export default function ResourceBrowser({
   searchParams: SearchParams;
   basePath: string;
 }) {
-  const results = listResources(filters);
-  const facets = resourceFacets({ ...filters, page: undefined });
-  const options = getFilterOptions();
+  const results = await listResources(filters);
+  const facets = await resourceFacets({ ...filters, page: undefined });
+  const options = await getFilterOptions();
   const sampleCount = results.items.filter((item) => item.isSample).length;
   const activeGroup = filters.group ?? "all";
 

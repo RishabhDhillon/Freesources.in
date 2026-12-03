@@ -2,6 +2,20 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 
+import { cloudflareEnv, isWorkersRuntime } from "./cloudflare-context";
+
+/**
+ * File storage for the served library.
+ *
+ * Two drivers, chosen by runtime:
+ *
+ * - Cloudflare Workers → the R2 bucket bound as `FILES` (no filesystem exists
+ *   in workerd, and objects must survive redeploys)
+ * - Node (dev, scripts, tests) → `storage/uploads` on disk, as before
+ *
+ * Callers only see `storageKey`, so the two drivers are interchangeable.
+ */
+
 export const STORAGE_DIR = process.env.STORAGE_DIR
   ? path.resolve(process.env.STORAGE_DIR)
   : // Vercel serves from a read-only filesystem; /tmp is the only writable path.
@@ -20,8 +34,55 @@ export type StoredFile = {
 
 export class UploadError extends Error {}
 
+type R2ObjectLike = {
+  arrayBuffer(): Promise<ArrayBuffer>;
+  httpMetadata?: { contentType?: string };
+};
+
+type R2BucketLike = {
+  put(
+    key: string,
+    value: ArrayBuffer | Uint8Array,
+    options?: { httpMetadata?: { contentType?: string } },
+  ): Promise<unknown>;
+  get(key: string): Promise<R2ObjectLike | null>;
+  delete(key: string): Promise<unknown>;
+};
+
+let bucketPromise: Promise<R2BucketLike | null> | null = null;
+
+/** The R2 bucket on Workers, or null on Node. Throws when the binding is missing. */
+function bucket(): Promise<R2BucketLike | null> {
+  if (!isWorkersRuntime()) return Promise.resolve(null);
+  bucketPromise ??= (async () => {
+    const env = await cloudflareEnv();
+    const files = env?.FILES as R2BucketLike | undefined;
+    if (!files) {
+      throw new UploadError(
+        "File storage is not configured: the R2 bucket binding `FILES` is missing from the Worker configuration.",
+      );
+    }
+    return files;
+  })();
+  return bucketPromise;
+}
+
 function safeName(name: string): string {
   return name.replace(/[^\w.\- ]+/g, "_").slice(-120);
+}
+
+function newKey(): string {
+  return `${randomUUID()}.pdf`;
+}
+
+async function writeBytes(key: string, bytes: Buffer, contentType = "application/pdf"): Promise<void> {
+  const r2 = await bucket();
+  if (r2) {
+    await r2.put(key, new Uint8Array(bytes), { httpMetadata: { contentType } });
+    return;
+  }
+  await fs.mkdir(STORAGE_DIR, { recursive: true });
+  await fs.writeFile(path.join(STORAGE_DIR, key), bytes);
 }
 
 /**
@@ -43,9 +104,8 @@ export async function savePdfUpload(file: File | null): Promise<StoredFile> {
     throw new UploadError("Only PDF files are accepted. Export your document as PDF and try again.");
   }
 
-  await fs.mkdir(STORAGE_DIR, { recursive: true });
-  const storageKey = `${randomUUID()}.pdf`;
-  await fs.writeFile(path.join(STORAGE_DIR, storageKey), bytes);
+  const storageKey = newKey();
+  await writeBytes(storageKey, bytes);
 
   return {
     storageKey,
@@ -68,9 +128,8 @@ export async function storePdfBuffer(bytes: Buffer, originalName: string): Promi
     throw new UploadError("Only PDF files can be stored in the library.");
   }
 
-  await fs.mkdir(STORAGE_DIR, { recursive: true });
-  const storageKey = `${randomUUID()}.pdf`;
-  await fs.writeFile(path.join(STORAGE_DIR, storageKey), bytes);
+  const storageKey = newKey();
+  await writeBytes(storageKey, bytes);
 
   return {
     storageKey,
@@ -80,6 +139,7 @@ export async function storePdfBuffer(bytes: Buffer, originalName: string): Promi
   };
 }
 
+/** Local filesystem path for a stored key. Node only. */
 export function resolveStoredFile(storageKey: string): string {
   const target = path.resolve(STORAGE_DIR, storageKey);
   if (!target.startsWith(path.resolve(STORAGE_DIR) + path.sep)) {
@@ -89,6 +149,12 @@ export function resolveStoredFile(storageKey: string): string {
 }
 
 export async function readStoredFile(storageKey: string): Promise<Buffer> {
+  const r2 = await bucket();
+  if (r2) {
+    const object = await r2.get(storageKey);
+    if (!object) throw new UploadError("The stored file is missing.");
+    return Buffer.from(await object.arrayBuffer());
+  }
   return fs.readFile(resolveStoredFile(storageKey));
 }
 
@@ -97,21 +163,24 @@ export async function duplicateStoredFile(
   originalName: string,
   mimeType = "application/pdf",
 ): Promise<StoredFile> {
-  const source = resolveStoredFile(storageKey);
-  const nextKey = `${randomUUID()}.pdf`;
-  const target = resolveStoredFile(nextKey);
-  await fs.copyFile(source, target);
-  const stat = await fs.stat(target);
+  const bytes = await readStoredFile(storageKey);
+  const nextKey = newKey();
+  await writeBytes(nextKey, bytes, mimeType);
   return {
     storageKey: nextKey,
     originalName: safeName(originalName) || "resource.pdf",
     mimeType,
-    sizeBytes: stat.size,
+    sizeBytes: bytes.byteLength,
   };
 }
 
 export async function deleteStoredFile(storageKey: string): Promise<void> {
   try {
+    const r2 = await bucket();
+    if (r2) {
+      await r2.delete(storageKey);
+      return;
+    }
     await fs.unlink(resolveStoredFile(storageKey));
   } catch {
     // Already gone — nothing to do.

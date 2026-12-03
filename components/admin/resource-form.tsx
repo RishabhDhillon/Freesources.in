@@ -21,7 +21,7 @@ type Props = {
   slug?: string;
 };
 
-export default function ResourceForm({
+export default async function ResourceForm({
   id,
   resource = {},
   subjects,
@@ -233,7 +233,7 @@ export default function ResourceForm({
                     </a>
                     <button
                       type="button"
-                      onClick={() => removeFile(file.id)}
+                      onClick={async () => await removeFile(file.id)}
                       className="text-muted hover:text-red-700"
                       aria-label={`Remove ${file.originalName}`}
                     >

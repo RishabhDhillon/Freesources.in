@@ -108,11 +108,11 @@ test("search reports the configured provider and searches through it", async () 
 
   delete process.env.BRAVE_SEARCH_API_KEY;
   delete process.env.TAVILY_API_KEY;
-  await assert.rejects(() => webSearch("anything", { fetchImpl: impl }), /No web-search provider is configured/);
+  await assert.rejects(async () => await webSearch("anything", { fetchImpl: impl }), /No web-search provider is configured/);
 });
 
 test("search failures surface the HTTP status", async () => {
   process.env.BRAVE_SEARCH_API_KEY = "brave-key-123456";
   const { impl } = fakeFetch(429, {});
-  await assert.rejects(() => webSearch("x", { fetchImpl: impl }), /429/);
+  await assert.rejects(async () => await webSearch("x", { fetchImpl: impl }), /429/);
 });

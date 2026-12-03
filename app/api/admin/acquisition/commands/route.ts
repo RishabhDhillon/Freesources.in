@@ -15,7 +15,7 @@ export async function GET() {
   if (auth.error) return auth.error;
   return Response.json(
     {
-      subjects: listSubjects(),
+      subjects: await listSubjects(),
       kinds: Object.entries(KIND_LABELS).map(([key, label]) => ({ key, label })),
       templates: [
         "Collect AKTU CSE semester 3 Data Structures PYQs from 2020 to 2025.",
@@ -23,7 +23,7 @@ export async function GET() {
         "Collect Digital Electronics notes, PYQs and solved papers. Prioritize freely accessible PDFs from reliable sources.",
         "Search for missing DSTL resources and propose a collection plan.",
       ],
-      coverage: coverageSummary(),
+      coverage: await coverageSummary(),
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -54,9 +54,9 @@ export async function POST(request: Request) {
   if (command.length > 2000) return fail("Keep commands under 2,000 characters.", 413);
 
   const execute = body.execute === true;
-  const parsed = parseCommand(command);
+  const parsed = await parseCommand(command);
   const subject = parsed.subjectId
-    ? one<{ id: string; name: string; semester: number }>("SELECT id, name, semester FROM subjects WHERE id = ?", [parsed.subjectId])
+    ? await one<{ id: string; name: string; semester: number }>("SELECT id, name, semester FROM subjects WHERE id = ?", [parsed.subjectId])
     : undefined;
 
   const requiresApproval =
@@ -83,8 +83,8 @@ export async function POST(request: Request) {
         requiresApproval,
         explanation: parsed.explanation,
       },
-      coverage: parsed.subjectId ? subjectCoverage(parsed.subjectId) : null,
-      recommendation: parsed.intent === "coverage" ? recommendNextJob(parsed.semester) : null,
+      coverage: parsed.subjectId ? await subjectCoverage(parsed.subjectId) : null,
+      recommendation: parsed.intent === "coverage" ? await recommendNextJob(parsed.semester) : null,
     });
   }
 
@@ -92,9 +92,9 @@ export async function POST(request: Request) {
     return ok({
       executed: false,
       intent: "coverage",
-      summary: coverageSummary(parsed.semester),
-      recommendation: recommendNextJob(parsed.semester),
-      coverage: parsed.subjectId ? subjectCoverage(parsed.subjectId) : null,
+      summary: await coverageSummary(parsed.semester),
+      recommendation: await recommendNextJob(parsed.semester),
+      coverage: parsed.subjectId ? await subjectCoverage(parsed.subjectId) : null,
     });
   }
 
@@ -116,7 +116,7 @@ export async function POST(request: Request) {
       limit: parsed.limit,
       userId: auth.user.id,
     });
-    auditAcquisition(auth.user.id, "acquisition.research.command", "research_run", outcome.runId, {
+    await auditAcquisition(auth.user.id, "acquisition.research.command", "research_run", outcome.runId, {
       command,
       status: outcome.status,
     });
@@ -143,10 +143,10 @@ export async function POST(request: Request) {
   }
   // Collect only from domains the administrator approved for this subject, so a
   // typed command can never widen collection to an unreviewed source.
-  const approvedDomains = listRecommendations("approved")
+  const approvedDomains = (await listRecommendations("approved"))
     .filter((source) => !source.subject_id || source.subject_id === parsed.subjectId)
     .map((source) => source.domain);
-  const runId = createRun({
+  const runId = await createRun({
     mode: "source",
     scope: {
       universitySlug: "aktu",
@@ -160,7 +160,7 @@ export async function POST(request: Request) {
     },
     userId: auth.user.id,
   });
-  auditAcquisition(auth.user.id, "acquisition.collection.command", "discovery_run", runId, {
+  await auditAcquisition(auth.user.id, "acquisition.collection.command", "discovery_run", runId, {
     command,
     subjectId: parsed.subjectId,
     kinds: parsed.kinds,

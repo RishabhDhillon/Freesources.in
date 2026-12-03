@@ -57,14 +57,14 @@ export async function POST(request: Request) {
   if (typeof body.actionId === "string") return fail("Confirmation could not be read.", 400);
 
   const page = typeof body.page === "string" ? body.page.slice(0, 200) : null;
-  const conversationId = ensureConversation(
+  const conversationId = await ensureConversation(
     typeof body.conversationId === "string" ? body.conversationId : null,
     userId,
     page,
   );
-  saveMessage(conversationId, "user", message);
+  await saveMessage(conversationId, "user", message);
 
-  const history = conversationMessages(conversationId);
+  const history = await conversationMessages(conversationId);
   const messages: ChatMessage[] = [{ role: "system", content: systemPrompt(page) }, ...history];
 
   const encoder = new TextEncoder();
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
           let roundText = "";
           let calls: ToolCall[] = [];
 
-          for await (const chunk of streamChat({ messages, tools: COPILOT_TOOLS })) {
+          for await (const chunk of await streamChat({ messages, tools: COPILOT_TOOLS })) {
             if (chunk.type === "text") {
               roundText += chunk.text;
               assistantText += chunk.text;
@@ -106,7 +106,7 @@ export async function POST(request: Request) {
             }
 
             if (isMutatingTool(call.function.name)) {
-              const actionId = proposeAction(conversationId, call.function.name, input, userId);
+              const actionId = await proposeAction(conversationId, call.function.name, input, userId);
               askedForConfirmation = true;
               send("action", { actionId, tool: call.function.name, input });
               messages.push({
@@ -129,8 +129,8 @@ export async function POST(request: Request) {
           if (askedForConfirmation) break;
         }
 
-        if (assistantText.trim()) saveMessage(conversationId, "assistant", assistantText);
-        else saveMessage(conversationId, "assistant", "(No text returned; see the proposed action.)");
+        if (assistantText.trim()) await saveMessage(conversationId, "assistant", assistantText);
+        else await saveMessage(conversationId, "assistant", "(No text returned; see the proposed action.)");
 
         send("done", { conversationId });
       } catch (error) {
@@ -154,22 +154,22 @@ export async function GET() {
   const auth = await requireAdminApi();
   if (auth.error) return auth.error;
 
-  const conversations = all(
+  const conversations = await all(
     `SELECT id, title, context_page AS page, updated_at AS updatedAt
        FROM copilot_conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT 10`,
     [auth.user.id],
   );
-  const pending = all(
+  const pending = await all(
     `SELECT id, tool, input, status, created_at AS createdAt FROM copilot_actions
       WHERE proposed_by = ? AND status = 'proposed' ORDER BY created_at DESC LIMIT 10`,
     [auth.user.id],
   );
-  const latest = one<{ id: string }>(
+  const latest = await one<{ id: string }>(
     "SELECT id FROM copilot_conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1",
     [auth.user.id],
   );
   const messages = latest
-    ? all(
+    ? await all(
         `SELECT role, content, created_at AS createdAt FROM copilot_messages
           WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 50`,
         [latest.id],
@@ -177,7 +177,7 @@ export async function GET() {
     : [];
 
   return Response.json(
-    { configured: aiConfig().configured, model: aiConfig().model, conversations, pendingActions: pending, conversationId: latest?.id ?? null, messages, stats: getAcquisitionStats() },
+    { configured: aiConfig().configured, model: aiConfig().model, conversations, pendingActions: pending, conversationId: latest?.id ?? null, messages, stats: await getAcquisitionStats() },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

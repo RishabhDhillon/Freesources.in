@@ -35,80 +35,80 @@ function log(message: string, detail?: unknown): void {
 }
 
 async function runDiscoveryQueue(): Promise<boolean> {
-  const pending = one<{ id: string; triggered_by: string | null }>(
+  const pending = await one<{ id: string; triggered_by: string | null }>(
     "SELECT id, triggered_by FROM discovery_runs WHERE status = 'queued' ORDER BY created_at ASC LIMIT 1",
   );
   if (!pending) return false;
 
-  setRunStatus(pending.id, "running");
+  await setRunStatus(pending.id, "running");
   log("discovery run started", { runId: pending.id });
   try {
     await executeDiscoveryRun(pending.id, pending.triggered_by);
     log("discovery run finished", { runId: pending.id });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Discovery failed.";
-    setRunStatus(pending.id, "failed", { error: message });
+    await setRunStatus(pending.id, "failed", { error: message });
     log("discovery run failed", { runId: pending.id, error: message });
   }
   return true;
 }
 
 async function processOneJob(): Promise<boolean> {
-  const job = leaseNextJob(WORKER_ID, 300);
+  const job = await leaseNextJob(WORKER_ID, 300);
   if (!job) return false;
   log("job leased", { jobId: job.id, stage: job.stage, attempt: job.attempt });
   const started = Date.now();
   await processJob(job.id);
-  const after = one<{ stage: string; state: string }>("SELECT stage, state FROM ingestion_jobs WHERE id = ?", [job.id]);
+  const after = await one<{ stage: string; state: string }>("SELECT stage, state FROM ingestion_jobs WHERE id = ?", [job.id]);
   log("job processed", { jobId: job.id, stage: after?.stage, state: after?.state, ms: Date.now() - started });
   return true;
 }
 
 /* ---------------------------------------------------------------- scheduler */
 
-function dueForDaily(): boolean {
-  const settings = getSettings();
+async function dueForDaily(): Promise<boolean> {
+  const settings = await getSettings();
   const last = settings.last_daily_run_at;
   if (!last) return true;
   const intervalMinutes = Math.max(5, Number(settings.discovery_interval_minutes) || 1440);
   return Date.now() - new Date(last).getTime() >= intervalMinutes * 60_000;
 }
 
-function dueForWeekly(): boolean {
-  const settings = getSettings();
+async function dueForWeekly(): Promise<boolean> {
+  const settings = await getSettings();
   if (!settings.last_weekly_run_at) return true;
   const hours = Math.max(1, Number(settings.source_recheck_hours) || 168);
   return Date.now() - new Date(settings.last_weekly_run_at).getTime() >= hours * 3_600_000;
 }
 
 async function schedulerTick(): Promise<void> {
-  const settings = getSettings();
+  const settings = await getSettings();
   if (settings.scheduler_enabled !== "1") return;
 
-  if (dueForDaily()) {
+  if (await dueForDaily()) {
     const runId = randomUUID();
-    run(
+    await run(
       `INSERT INTO discovery_runs (id, mode, scope, status, created_at) VALUES (?, 'scheduled', ?, 'queued', datetime('now'))`,
       [runId, JSON.stringify({ universitySlug: "aktu", limit: 10, reason: "daily" })],
     );
-    setSetting("last_daily_run_at", new Date().toISOString());
-    recordEvent(runId, "discovering", "queued", "Daily coverage-gap discovery queued by the scheduler.");
+    await setSetting("last_daily_run_at", new Date().toISOString());
+    await recordEvent(runId, "discovering", "queued", "Daily coverage-gap discovery queued by the scheduler.");
     log("scheduled daily discovery", { runId });
   }
 
-  if (dueForWeekly()) {
-    run(
+  if (await dueForWeekly()) {
+    await run(
       `UPDATE discovery_sources SET last_checked_at=datetime('now'),
           next_check_at=datetime('now', '+' || CAST(? AS TEXT) || ' hours')
         WHERE enabled=1`,
       [settings.source_recheck_hours],
     );
     const runId = randomUUID();
-    run(
+    await run(
       `INSERT INTO discovery_runs (id, mode, scope, status, created_at) VALUES (?, 'source', ?, 'queued', datetime('now'))`,
       [runId, JSON.stringify({ universitySlug: "aktu", limit: 15, reason: "weekly-source-recheck" })],
     );
-    setSetting("last_weekly_run_at", new Date().toISOString());
+    await setSetting("last_weekly_run_at", new Date().toISOString());
     log("scheduled weekly source recheck", { runId });
   }
 }
@@ -119,7 +119,7 @@ async function main(): Promise<void> {
   log("worker started", {
     once: ONCE,
     pollMs: POLL_MS,
-    pendingJobs: all("SELECT id FROM ingestion_jobs WHERE state IN ('queued','retry_scheduled')").length,
+    pendingJobs: (await all("SELECT id FROM ingestion_jobs WHERE state IN ('queued','retry_scheduled')")).length,
   });
 
   let iterations = 0;

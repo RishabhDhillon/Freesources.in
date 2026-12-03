@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 
 export default async function RequestPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const options = getFilterOptions();
+  const options = await getFilterOptions();
 
   return (
     <>

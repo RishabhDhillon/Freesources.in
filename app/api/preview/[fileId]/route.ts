@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 
 export async function GET(request: Request, { params }: { params: Promise<{ fileId: string }> }) {
   const { fileId } = await params;
-  const file = getPublishedFile(fileId);
+  const file = await getPublishedFile(fileId);
   if (!file) {
     return NextResponse.json({ error: "This file is not available." }, { status: 404 });
   }

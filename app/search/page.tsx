@@ -36,8 +36,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const page = Number(first(params.page) ?? "1") || 1;
 
   if (!q) {
-    const trending = getTrendingSearches(8);
-    const subjects = listSubjects({})
+    const trending = await getTrendingSearches(8);
+    const subjects = (await listSubjects({}))
       .filter((s) => s.resourceCount > 0)
       .sort((a, b) => b.resourceCount - a.resourceCount)
       .slice(0, 8);
@@ -122,7 +122,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     results.universities.length > 0 ||
     results.programmes.length > 0;
 
-  recordSearch(q, total);
+  await recordSearch(q, total);
 
   const parsed = results.parsed;
   const activeChips: { label: string; remove?: string }[] = [];

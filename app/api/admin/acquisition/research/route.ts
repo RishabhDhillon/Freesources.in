@@ -24,9 +24,9 @@ export async function GET() {
     {
       ai: aiProviderInfo(),
       search: searchProviderInfo(),
-      pending: listRecommendations("pending"),
-      approved: listRecommendations("approved"),
-      rejected: listRecommendations("rejected").slice(0, 20),
+      pending: await listRecommendations("pending"),
+      approved: await listRecommendations("approved"),
+      rejected: (await listRecommendations("rejected")).slice(0, 20),
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -49,10 +49,10 @@ export async function POST(request: Request) {
   if (command.length < 3) return fail("Describe what to research in a sentence.", 422);
   if (command.length > 2000) return fail("Keep research instructions under 2,000 characters.", 413);
 
-  const parsed = parseCommand(command);
+  const parsed = await parseCommand(command);
   const subjectId = text(body.subjectId) || parsed.subjectId;
   const subject = subjectId
-    ? one<{ id: string; name: string; semester: number }>("SELECT id, name, semester FROM subjects WHERE id = ?", [subjectId])
+    ? await one<{ id: string; name: string; semester: number }>("SELECT id, name, semester FROM subjects WHERE id = ?", [subjectId])
     : undefined;
 
   const kinds = Array.isArray(body.kinds)

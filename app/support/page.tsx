@@ -20,7 +20,7 @@ export default async function SupportPage({ searchParams }: { searchParams: Prom
   const resourceId = first(params.resource);
   const category = first(params.category);
   const resource = resourceId
-    ? one<{ id: string; title: string; slug: string }>("SELECT id, title, slug FROM resources WHERE id = ?", [resourceId])
+    ? await one<{ id: string; title: string; slug: string }>("SELECT id, title, slug FROM resources WHERE id = ?", [resourceId])
     : undefined;
 
   return (

@@ -15,8 +15,8 @@ export type PublishedFile = {
 };
 
 /** Resolves a file only when its resource is published, so drafts never leak. */
-export function getPublishedFile(fileId: string): PublishedFile | undefined {
-  return one<PublishedFile>(
+export async function getPublishedFile(fileId: string): Promise<PublishedFile | undefined> {
+  return await one<PublishedFile>(
     `SELECT f.id AS fileId, f.storage_key AS storageKey, f.original_name AS originalName,
             f.mime_type AS mimeType, f.size_bytes AS sizeBytes,
             r.id AS resourceId, r.slug AS resourceSlug, r.title AS resourceTitle,

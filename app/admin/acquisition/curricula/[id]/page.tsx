@@ -18,13 +18,13 @@ export default async function CurriculumDetailPage({
 }) {
   const { id } = await params;
   const { ok, error } = await searchParams;
-  const data = getCurriculum(id);
+  const data = await getCurriculum(id);
   if (!data) notFound();
   const { curriculum, subjects, versions, units, mappings } = data;
 
-  const university = all<{ id: string }>("SELECT id FROM universities WHERE slug = ?", [curriculum.university_slug])[0];
+  const university = (await all<{ id: string }>("SELECT id FROM universities WHERE slug = ?", [curriculum.university_slug]))[0];
   const availableSubjects = university
-    ? all<{ id: string; name: string; semester: number; code: string | null }>(
+    ? await all<{ id: string; name: string; semester: number; code: string | null }>(
         `SELECT s.id, s.name, s.semester, s.code FROM subjects s
           WHERE s.university_id = ? AND s.programme_id = (SELECT id FROM programmes WHERE short_name = ?)
           ORDER BY s.semester, s.name`,

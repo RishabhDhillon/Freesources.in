@@ -21,9 +21,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
   }
   if (!body || typeof body !== "object") return fail("Invalid request body.", 400);
 
-  const result = saveEntity(entity, body as Record<string, unknown>);
+  const result = await saveEntity(entity, body as Record<string, unknown>);
   if (!result.ok) return NextResponse.json({ error: result.message, fields: result.fields }, { status: result.status });
 
-  recordAudit(auth.user.id, "create", entity, result.id, String((body as Record<string, unknown>).name ?? (body as Record<string, unknown>).title ?? ""));
+  await recordAudit(auth.user.id, "create", entity, result.id, String((body as Record<string, unknown>).name ?? (body as Record<string, unknown>).title ?? ""));
   return ok({ id: result.id, message: "Saved." }, 201);
 }

@@ -15,14 +15,14 @@ Status legend: **implemented** · **verified locally** · **needs credentials** 
 | AKTU metadata correction + audit trail | implemented, applied | `scripts/fix-aktu-data-quality.ts`, slug alias, `audit_log` |
 | D1 schema (41 tables) | implemented, verified locally | 2 migrations applied to local D1, 47 statements |
 | SQLite → D1 data migration | implemented, verified locally | 670 rows / 31 non-empty tables, 0 count mismatches, 0 FK violations |
-| Next.js app reading D1 directly | **not started**; a read-only hydration bridge exists for Vercel | the site still reads SQLite through `lib/db.ts` (27 modules); the acquisition Worker is the only D1 writer. See §8 "Single source of truth" and §9 "Transitional D1 hydration" |
+| Next.js app reading D1 directly | **implemented, verified locally** | `lib/db.ts` is an async port with a D1 driver on Workers and a SQLite driver on Node; every call site was converted. Verified with `wrangler dev --local`: pages, login, admin portal, R2 upload/download. See `docs/DEPLOY-CLOUDFLARE.md` |
 | Demo/sample data in the product | removed (forward-only migrations) | `db/d1/0003_remove_demo_academic_data.sql`, `supabase/migrations/0003_remove_dtu_demo_catalog.sql`, `docs/DEMO-DATA-REMOVAL.md` |
 | AKTU metadata manifest + import | implemented, verified locally | `data/aktu/manifest.json` (6 documents, 1 published, 5 pending), `npm run data:aktu:verify` |
 | Acquisition Worker (Queues + Workflow + Cron + D1 + R2) | implemented, verified locally | real AKTU PDF downloaded → R2 (464,396 B) → D1 `awaiting_approval` |
 | Idempotency | implemented, verified locally | duplicate submit returned `created:false` |
 | Cloudflare Container (Ghostscript) | implemented, **not built or run** | no Docker on this machine; Windows local dev unsupported |
 | AI classification / copilot | implemented, **blocked** | no `AI_API_KEY` |
-| Next.js app served from Workers | **not possible yet** | see §3 |
+| Next.js app served from Workers | **built and run locally; not deployed to an account** | `@opennextjs/cloudflare` build in `scripts/build-worker.mjs`, bindings in `wrangler.web.jsonc` |
 
 ---
 

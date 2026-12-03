@@ -12,11 +12,11 @@ export default async function InstitutionsPage({
   searchParams: Promise<{ institution?: string; ok?: string; error?: string }>;
 }) {
   const { institution: selectedId, ok, error } = await searchParams;
-  const institutions = listInstitutions();
-  const mappings = listMappings(selectedId);
-  const allMappings = selectedId ? mappings : listMappings();
-  const curricula = listCurricula("aktu");
-  const universities = all<{ id: string; name: string; short_name: string }>(
+  const institutions = await listInstitutions();
+  const mappings = await listMappings(selectedId);
+  const allMappings = selectedId ? mappings : await listMappings();
+  const curricula = await listCurricula("aktu");
+  const universities = await all<{ id: string; name: string; short_name: string }>(
     "SELECT id, name, short_name FROM universities WHERE status='published' ORDER BY short_name",
   );
 

@@ -25,10 +25,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (!STATUSES.includes(status)) return fail("Choose a valid request status.", 422);
   if (notes.length > 2000) return fail("Notes are too long.", 422);
 
-  const existing = one<{ id: string }>(`SELECT id FROM requests WHERE id = ?`, [id]);
+  const existing = await one<{ id: string }>(`SELECT id FROM requests WHERE id = ?`, [id]);
   if (!existing) return fail("Request not found.", 404);
 
-  run(`UPDATE requests SET status = ?, admin_notes = ? WHERE id = ?`, [status, notes || null, id]);
-  recordAudit(auth.user.id, "update", "requests", id, status);
+  await run(`UPDATE requests SET status = ?, admin_notes = ? WHERE id = ?`, [status, notes || null, id]);
+  await recordAudit(auth.user.id, "update", "requests", id, status);
   return ok({ message: "Request updated." });
 }

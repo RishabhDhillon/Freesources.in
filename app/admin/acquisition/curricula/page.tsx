@@ -12,12 +12,12 @@ export default async function CurriculaPage({
   searchParams: Promise<{ ok?: string; error?: string }>;
 }) {
   const { ok, error } = await searchParams;
-  const curricula = listCurricula();
-  const universities = all<{ id: string; short_name: string }>(
+  const curricula = await listCurricula();
+  const universities = await all<{ id: string; short_name: string }>(
     "SELECT id, short_name FROM universities WHERE status='published' ORDER BY short_name",
   );
-  const programmes = all<{ id: string; short_name: string }>("SELECT id, short_name FROM programmes ORDER BY short_name");
-  const branches = all<{ id: string; name: string; programme_id: string }>(
+  const programmes = await all<{ id: string; short_name: string }>("SELECT id, short_name FROM programmes ORDER BY short_name");
+  const branches = await all<{ id: string; name: string; programme_id: string }>(
     "SELECT id, name, programme_id FROM branches WHERE status='published' ORDER BY name",
   );
 

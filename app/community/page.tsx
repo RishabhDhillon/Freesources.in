@@ -12,8 +12,8 @@ export const metadata: Metadata = {
   alternates: { canonical: "/community" },
 };
 
-export default function CommunityPage() {
-  const links = getCommunityLinks();
+export default async function CommunityPage() {
+  const links = await getCommunityLinks();
 
   return (
     <>

@@ -14,7 +14,7 @@ export async function GET(_request: Request, { params }: Params) {
   if (auth.error) return auth.error;
 
   const { id, fileId } = await params;
-  const file = one<{ storage_key: string; original_name: string; mime_type: string }>(
+  const file = await one<{ storage_key: string; original_name: string; mime_type: string }>(
     `SELECT storage_key, original_name, mime_type FROM resource_files WHERE id = ? AND resource_id = ?`,
     [fileId, id],
   );
@@ -42,6 +42,6 @@ export async function DELETE(_request: Request, { params }: Params) {
   const { id, fileId } = await params;
   const result = await deleteResourceFile(id, fileId);
   if (!result.ok) return fail(result.message, result.status);
-  recordAudit(auth.user.id, "delete_file", "resources", id, fileId);
+  await recordAudit(auth.user.id, "delete_file", "resources", id, fileId);
   return ok({ message: "File removed." });
 }

@@ -4,8 +4,8 @@ import { ArrowLeft } from "lucide-react";
 import ResourceForm from "@/components/admin/resource-form";
 import { getResourceFormOptions } from "@/lib/admin";
 
-export default function NewResourcePage() {
-  const options = getResourceFormOptions();
+export default async function NewResourcePage() {
+  const options = await getResourceFormOptions();
   return (
     <div className="space-y-4">
       <div>

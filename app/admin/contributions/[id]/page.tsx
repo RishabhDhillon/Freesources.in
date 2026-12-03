@@ -8,7 +8,7 @@ import { formatBytes, formatDate } from "@/lib/format";
 
 export default async function ContributionDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const row = getContribution(id);
+  const row = await getContribution(id);
   if (!row) notFound();
 
   const value = (key: string) => {

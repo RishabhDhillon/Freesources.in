@@ -214,18 +214,18 @@ function orderBy(sort?: string): string {
 
 /* --------------------------------------------------------------- resources */
 
-export function listResources(filters: ResourceFilters): {
+export async function listResources(filters: ResourceFilters): Promise<{
   items: ResourceListItem[];
   total: number;
   page: number;
   pageSize: number;
   pages: number;
-} {
+}> {
   const pageSize = Math.min(Math.max(filters.pageSize ?? 12, 1), 48);
   const page = Math.max(filters.page ?? 1, 1);
   const { clause, params } = buildWhere(filters);
 
-  const totalRow = one<{ count: number }>(
+  const totalRow = await one<{ count: number }>(
     `SELECT COUNT(*) AS count FROM resources r
        JOIN subjects s ON s.id = r.subject_id
        JOIN universities u ON u.id = r.university_id
@@ -239,7 +239,7 @@ export function listResources(filters: ResourceFilters): {
   );
   const total = Number(totalRow?.count ?? 0);
 
-  const rows = all(
+  const rows = await all(
     `${RESOURCE_SELECT} ${clause} ${orderBy(filters.sort)} LIMIT ? OFFSET ?`,
     [...params, pageSize, (page - 1) * pageSize],
   );
@@ -253,7 +253,7 @@ export function listResources(filters: ResourceFilters): {
   };
 }
 
-export function resourceFacets(filters: ResourceFilters) {
+export async function resourceFacets(filters: ResourceFilters) {
   const { clause, params } = buildWhere(filters);
   const from = `FROM resources r
       JOIN subjects s ON s.id = r.subject_id
@@ -266,23 +266,23 @@ export function resourceFacets(filters: ResourceFilters) {
       ${clause}`;
 
   return {
-    byGroup: all<{ slug: string; count: number }>(
+    byGroup: (await all<{ slug: string; count: number }>(
       `SELECT c.group_slug AS slug, COUNT(*) AS count ${from} GROUP BY c.group_slug`,
       params,
-    ).map((r) => ({ ...r, count: Number(r.count) })),
-    byCategory: all<{ slug: string; name: string; group: string; count: number }>(
+    )).map((r) => ({ ...r, count: Number(r.count) })),
+    byCategory: (await all<{ slug: string; name: string; group: string; count: number }>(
       `SELECT c.slug, c.name, c.group_slug AS "group", COUNT(*) AS count ${from} GROUP BY c.id ORDER BY c.sort_order`,
       params,
-    ).map((r) => ({ ...r, count: Number(r.count) })),
-    byUniversity: all<{ slug: string; name: string; count: number }>(
+    )).map((r) => ({ ...r, count: Number(r.count) })),
+    byUniversity: (await all<{ slug: string; name: string; count: number }>(
       `SELECT u.slug, u.short_name AS name, COUNT(*) AS count ${from} GROUP BY u.id ORDER BY count DESC`,
       params,
-    ).map((r) => ({ ...r, count: Number(r.count) })),
-    bySemester: all<{ semester: number; count: number }>(
+    )).map((r) => ({ ...r, count: Number(r.count) })),
+    bySemester: (await all<{ semester: number; count: number }>(
       `SELECT r.semester, COUNT(*) AS count ${from} GROUP BY r.semester ORDER BY r.semester`,
       params,
-    ).map((r) => ({ ...r, count: Number(r.count) })),
-    total: Number(one<{ count: number }>(`SELECT COUNT(*) AS count ${from}`, params)?.count ?? 0),
+    )).map((r) => ({ ...r, count: Number(r.count) })),
+    total: Number((await one<{ count: number }>(`SELECT COUNT(*) AS count ${from}`, params))?.count ?? 0),
   };
 }
 
@@ -290,8 +290,8 @@ export function resourceFacets(filters: ResourceFilters) {
  * Resolves a previously published slug to its current one, so correcting a
  * misleading resource title never breaks an existing link.
  */
-export function getResourceSlugAlias(slug: string): string | null {
-  const row = one<{ slug: string }>(
+export async function getResourceSlugAlias(slug: string): Promise<string | null> {
+  const row = await one<{ slug: string }>(
     `SELECT r.slug FROM resource_slug_aliases a JOIN resources r ON r.id = a.resource_id
       WHERE a.slug = ? AND r.status = 'published'`,
     [slug],
@@ -299,11 +299,11 @@ export function getResourceSlugAlias(slug: string): string | null {
   return row?.slug ?? null;
 }
 
-export function getResourceBySlug(slug: string) {
-  const row = one<Record<string, unknown>>(`${RESOURCE_SELECT} WHERE r.slug = ? AND r.status = 'published'`, [slug]);
+export async function getResourceBySlug(slug: string) {
+  const row = await one<Record<string, unknown>>(`${RESOURCE_SELECT} WHERE r.slug = ? AND r.status = 'published'`, [slug]);
   if (!row) return null;
 
-  const files = all<{
+  const files = await all<{
     id: string;
     storageKey: string;
     originalName: string;
@@ -318,12 +318,12 @@ export function getResourceBySlug(slug: string) {
     [row.id],
   );
 
-  const related = all(
+  const related = (await all(
     `${RESOURCE_SELECT}
       WHERE r.status = 'published' AND s.id = ? AND r.id <> ?
       ORDER BY COALESCE(r.published_at, r.created_at) DESC LIMIT 4`,
     [row.subjectId, row.id],
-  ).map(mapResource);
+  )).map(mapResource);
 
   return {
     resource: mapResource(row),
@@ -333,12 +333,12 @@ export function getResourceBySlug(slug: string) {
   };
 }
 
-export function recordResourceView(resourceId: string) {
-  run(`UPDATE resources SET view_count = view_count + 1 WHERE id = ?`, [resourceId]);
+export async function recordResourceView(resourceId: string) {
+  await run(`UPDATE resources SET view_count = view_count + 1 WHERE id = ?`, [resourceId]);
 }
 
-export function getResourceFiles(resourceId: string) {
-  return all<{ id: string; storageKey: string; originalName: string; mimeType: string; sizeBytes: number }>(
+export async function getResourceFiles(resourceId: string) {
+  return await all<{ id: string; storageKey: string; originalName: string; mimeType: string; sizeBytes: number }>(
     `SELECT id, storage_key AS storageKey, original_name AS originalName, mime_type AS mimeType,
             size_bytes AS sizeBytes
        FROM resource_files WHERE resource_id = ? ORDER BY is_primary DESC`,
@@ -348,7 +348,7 @@ export function getResourceFiles(resourceId: string) {
 
 /* -------------------------------------------------------------- universities */
 
-export function listUniversities(filters: { q?: string; state?: string; type?: string } = {}) {
+export async function listUniversities(filters: { q?: string; state?: string; type?: string } = {}) {
   const clauses = ["u.status = 'published'"];
   const params: unknown[] = [];
   if (filters.state) {
@@ -365,7 +365,7 @@ export function listUniversities(filters: { q?: string; state?: string; type?: s
     params.push(like, like, like, like);
   }
 
-  return all<UniversityCard>(
+  return (await all<UniversityCard>(
     `SELECT u.id, u.slug, u.name, u.short_name AS shortName, u.state, u.city, u.type,
             u.description, u.website, u.logo_url AS logoUrl, u.featured,
             (SELECT COUNT(*) FROM subjects s WHERE s.university_id = u.id AND s.status = 'published') AS subjectCount,
@@ -379,7 +379,7 @@ export function listUniversities(filters: { q?: string; state?: string; type?: s
       WHERE ${clauses.join(" AND ")}
       ORDER BY u.featured DESC, u.name ASC`,
     params,
-  ).map((u) => ({
+  )).map((u) => ({
     ...u,
     subjectCount: Number(u.subjectCount),
     resourceCount: Number(u.resourceCount),
@@ -388,14 +388,14 @@ export function listUniversities(filters: { q?: string; state?: string; type?: s
   }));
 }
 
-export function getUniversityStates(): { state: string; count: number }[] {
-  return all<{ state: string; count: number }>(
+export async function getUniversityStates(): Promise<{ state: string; count: number }[]> {
+  return await all<{ state: string; count: number }>(
     `SELECT state, COUNT(*) AS count FROM universities WHERE status='published' GROUP BY state ORDER BY state`,
   );
 }
 
-export function getUniversity(slug: string) {
-  const uni = one<{
+export async function getUniversity(slug: string) {
+  const uni = await one<{
     id: string;
     slug: string;
     name: string;
@@ -414,7 +414,7 @@ export function getUniversity(slug: string) {
   );
   if (!uni) return null;
 
-  const programmes = all<{
+  const programmes = (await all<{
     id: string;
     slug: string;
     name: string;
@@ -433,14 +433,14 @@ export function getUniversity(slug: string) {
          OR EXISTS (SELECT 1 FROM subjects s WHERE s.university_id = ? AND s.programme_id = p.id AND s.status='published')
       ORDER BY p.name`,
     [uni.id, uni.id, uni.id, uni.id, uni.id],
-  ).map((p) => ({
+  )).map((p) => ({
     ...p,
     branchCount: Number(p.branchCount),
     subjectCount: Number(p.subjectCount),
     resourceCount: Number(p.resourceCount),
   }));
 
-  const branches = all<{
+  const branches = (await all<{
     id: string;
     slug: string;
     name: string;
@@ -457,9 +457,9 @@ export function getUniversity(slug: string) {
       WHERE b.university_id = ? AND b.status = 'published'
       ORDER BY p.name, b.name`,
     [uni.id],
-  ).map((b) => ({ ...b, subjectCount: Number(b.subjectCount), resourceCount: Number(b.resourceCount) }));
+  )).map((b) => ({ ...b, subjectCount: Number(b.subjectCount), resourceCount: Number(b.resourceCount) }));
 
-  const subjects = all<{
+  const subjects = (await all<{
     id: string;
     slug: string;
     name: string;
@@ -481,23 +481,23 @@ export function getUniversity(slug: string) {
       WHERE s.university_id = ? AND s.status = 'published'
       ORDER BY s.semester, s.name`,
     [uni.id],
-  ).map((s) => ({ ...s, resourceCount: Number(s.resourceCount), isSample: Boolean(s.isSample) }));
+  )).map((s) => ({ ...s, resourceCount: Number(s.resourceCount), isSample: Boolean(s.isSample) }));
 
-  const coverage = all<{ group: string; count: number }>(
+  const coverage = (await all<{ group: string; count: number }>(
     `SELECT c.group_slug AS "group", COUNT(*) AS count
        FROM resources r JOIN categories c ON c.id = r.category_id
       WHERE r.university_id = ? AND r.status='published' GROUP BY c.group_slug`,
     [uni.id],
-  ).map((c) => ({ ...c, count: Number(c.count) }));
+  )).map((c) => ({ ...c, count: Number(c.count) }));
 
-  const colleges = all<{ id: string; slug: string; name: string; city: string | null; state: string | null }>(
+  const colleges = await all<{ id: string; slug: string; name: string; city: string | null; state: string | null }>(
     `SELECT id, slug, name, city, state FROM colleges
       WHERE university_id = ? AND status='published' ORDER BY name`,
     [uni.id],
   );
 
-  const latest = listResources({ university: slug, pageSize: 6 }).items;
-  const stats = one<{ subjects: number; resources: number; downloads: number; colleges: number }>(
+  const latest = (await listResources({ university: slug, pageSize: 6 })).items;
+  const stats = await one<{ subjects: number; resources: number; downloads: number; colleges: number }>(
     `SELECT
        (SELECT COUNT(*) FROM subjects WHERE university_id = ? AND status='published' AND is_sample = 0) AS subjects,
        (SELECT COUNT(*) FROM resources WHERE university_id = ? AND status='published' AND is_sample = 0) AS resources,
@@ -525,8 +525,8 @@ export function getUniversity(slug: string) {
 
 /* ---------------------------------------------------------------- programmes */
 
-export function listProgrammes() {
-  return all<{
+export async function listProgrammes() {
+  return (await all<{
     id: string;
     slug: string;
     name: string;
@@ -542,7 +542,7 @@ export function listProgrammes() {
             (SELECT COUNT(*) FROM subjects s WHERE s.programme_id = p.id AND s.status='published') AS subjectCount,
             (SELECT COUNT(*) FROM resources r WHERE r.programme_id = p.id AND r.status='published') AS resourceCount
        FROM programmes p ORDER BY p.name`,
-  ).map((p) => ({
+  )).map((p) => ({
     ...p,
     universityCount: Number(p.universityCount),
     subjectCount: Number(p.subjectCount),
@@ -550,8 +550,8 @@ export function listProgrammes() {
   }));
 }
 
-export function getProgramme(slug: string) {
-  const programme = one<{
+export async function getProgramme(slug: string) {
+  const programme = await one<{
     id: string;
     slug: string;
     name: string;
@@ -564,7 +564,7 @@ export function getProgramme(slug: string) {
   );
   if (!programme) return null;
 
-  const universities = all<{
+  const universities = (await all<{
     id: string;
     slug: string;
     name: string;
@@ -585,21 +585,21 @@ export function getProgramme(slug: string) {
       )
       ORDER BY u.featured DESC, u.name`,
     [programme.id, programme.id, programme.id, programme.id, programme.id],
-  ).map((u) => ({
+  )).map((u) => ({
     ...u,
     branchCount: Number(u.branchCount),
     subjectCount: Number(u.subjectCount),
     resourceCount: Number(u.resourceCount),
   }));
 
-  const branches = all<{ id: string; slug: string; name: string; code: string | null; universityShort: string }>(
+  const branches = await all<{ id: string; slug: string; name: string; code: string | null; universityShort: string }>(
     `SELECT b.id, b.slug, b.name, b.code, u.short_name AS universityShort
        FROM branches b JOIN universities u ON u.id = b.university_id
       WHERE b.programme_id = ? AND b.status='published' ORDER BY u.short_name, b.name`,
     [programme.id],
   );
 
-  const subjects = all<{
+  const subjects = (await all<{
     id: string;
     slug: string;
     name: string;
@@ -614,16 +614,16 @@ export function getProgramme(slug: string) {
       WHERE s.programme_id = ? AND s.status='published'
       ORDER BY s.semester, s.name LIMIT 30`,
     [programme.id],
-  ).map((s) => ({ ...s, resourceCount: Number(s.resourceCount) }));
+  )).map((s) => ({ ...s, resourceCount: Number(s.resourceCount) }));
 
-  const latest = listResources({ programme: slug, pageSize: 6 }).items;
+  const latest = (await listResources({ programme: slug, pageSize: 6 })).items;
 
   return { programme, universities, branches, subjects, latest };
 }
 
 /* ------------------------------------------------------------------ subjects */
 
-export function listSubjects(filters: { q?: string; university?: string; programme?: string; branch?: string; semester?: string } = {}) {
+export async function listSubjects(filters: { q?: string; university?: string; programme?: string; branch?: string; semester?: string } = {}) {
   const clauses = ["s.status = 'published'"];
   const params: unknown[] = [];
   if (filters.university) {
@@ -648,7 +648,7 @@ export function listSubjects(filters: { q?: string; university?: string; program
     params.push(like, like, like);
   }
 
-  return all<{
+  return (await all<{
     id: string;
     slug: string;
     name: string;
@@ -672,11 +672,11 @@ export function listSubjects(filters: { q?: string; university?: string; program
       WHERE ${clauses.join(" AND ")}
       ORDER BY s.semester, s.name LIMIT 200`,
     params,
-  ).map((s) => ({ ...s, resourceCount: Number(s.resourceCount), isSample: Boolean(s.isSample) }));
+  )).map((s) => ({ ...s, resourceCount: Number(s.resourceCount), isSample: Boolean(s.isSample) }));
 }
 
-export function getSubject(slug: string) {
-  const subject = one<{
+export async function getSubject(slug: string) {
+  const subject = await one<{
     id: string;
     slug: string;
     name: string;
@@ -711,16 +711,16 @@ export function getSubject(slug: string) {
   );
   if (!subject) return null;
 
-  const resources = listResources({ subject: slug, pageSize: 48 }).items;
-  const categories = all<{ id: string; slug: string; name: string; group: string; count: number }>(
+  const resources = (await listResources({ subject: slug, pageSize: 48 })).items;
+  const categories = (await all<{ id: string; slug: string; name: string; group: string; count: number }>(
     `SELECT c.id, c.slug, c.name, c.group_slug AS "group", COUNT(r.id) AS count
        FROM categories c
        LEFT JOIN resources r ON r.category_id = c.id AND r.subject_id = ? AND r.status='published'
       GROUP BY c.id ORDER BY c.sort_order`,
     [subject.id],
-  ).map((c) => ({ ...c, count: Number(c.count) }));
+  )).map((c) => ({ ...c, count: Number(c.count) }));
 
-  const groups = all<{ slug: string; label: string; sortOrder: number }>(
+  const groups = await all<{ slug: string; label: string; sortOrder: number }>(
     `SELECT group_slug AS slug, MIN(sort_order) AS sortOrder,
             CASE group_slug WHEN 'pyq' THEN 'Previous Year Papers' WHEN 'notes' THEN 'Notes'
                  WHEN 'syllabus' THEN 'Syllabus' WHEN 'practical' THEN 'Practical Files'
@@ -739,15 +739,15 @@ export function getSubject(slug: string) {
 
 /* ------------------------------------------------------------------- filter options */
 
-export function getFilterOptions() {
+export async function getFilterOptions() {
   return {
-    universities: all<{ id: string; slug: string; name: string; shortName: string }>(
+    universities: await all<{ id: string; slug: string; name: string; shortName: string }>(
       `SELECT id, slug, name, short_name AS shortName FROM universities WHERE status='published' ORDER BY name`,
     ),
-    programmes: all<{ id: string; slug: string; name: string; shortName: string }>(
+    programmes: await all<{ id: string; slug: string; name: string; shortName: string }>(
       `SELECT id, slug, name, short_name AS shortName FROM programmes ORDER BY name`,
     ),
-    branches: all<{
+    branches: await all<{
       id: string;
       slug: string;
       name: string;
@@ -759,15 +759,15 @@ export function getFilterOptions() {
          FROM branches b JOIN universities u ON u.id=b.university_id
         WHERE b.status='published' AND u.status='published' ORDER BY b.name`,
     ),
-    categories: all<{ id: string; slug: string; name: string; group: string }>(
+    categories: await all<{ id: string; slug: string; name: string; group: string }>(
       `SELECT id, slug, name, group_slug AS "group" FROM categories ORDER BY sort_order`,
     ),
-    colleges: all<{ id: string; slug: string; name: string; universitySlug: string }>(
+    colleges: await all<{ id: string; slug: string; name: string; universitySlug: string }>(
       `SELECT c.id, c.slug, c.name, u.slug AS universitySlug
          FROM colleges c JOIN universities u ON u.id=c.university_id
         WHERE c.status='published' AND u.status='published' ORDER BY c.name`,
     ),
-    subjects: all<{
+    subjects: await all<{
       id: string;
       slug: string;
       name: string;
@@ -785,16 +785,16 @@ export function getFilterOptions() {
          LEFT JOIN branches b ON b.id=s.branch_id
         WHERE s.status='published' ORDER BY s.name LIMIT 500`,
     ),
-    sessions: all<{ session: string }>(
+    sessions: (await all<{ session: string }>(
       `SELECT DISTINCT session FROM resources WHERE session IS NOT NULL AND status='published' AND is_sample = 0 ORDER BY session DESC`,
-    ).map((r) => r.session),
+    )).map((r) => r.session),
   };
 }
 
 /* ----------------------------------------------------------------- homepage */
 
-export function getHomeData() {
-  const stats = one<{ universities: number; resources: number; subjects: number; downloads: number }>(
+export async function getHomeData() {
+  const stats = await one<{ universities: number; resources: number; subjects: number; downloads: number }>(
     `SELECT
        (SELECT COUNT(*) FROM universities WHERE status='published') AS universities,
        (SELECT COUNT(*) FROM resources WHERE status='published') AS resources,
@@ -802,22 +802,22 @@ export function getHomeData() {
        (SELECT COALESCE(SUM(download_count),0) FROM resources WHERE status='published') AS downloads`,
   );
 
-  const featured = listUniversities().slice(0, 8);
-  const latest = listResources({ pageSize: 8, sort: "recent" }).items;
-  const trending = listResources({ pageSize: 5, sort: "downloads" }).items.filter((r) => r.downloadCount > 0);
-  const popularPyqs = listResources({ group: "pyq", pageSize: 4, sort: "downloads" }).items;
-  const popularNotes = listResources({ group: "notes", pageSize: 4, sort: "downloads" }).items;
-  const recentSyllabus = listResources({ group: "syllabus", pageSize: 4, sort: "recent" }).items;
-  const categories = all<{ slug: string; name: string; group: string; count: number }>(
+  const featured = (await listUniversities()).slice(0, 8);
+  const latest = (await listResources({ pageSize: 8, sort: "recent" })).items;
+  const trending = (await listResources({ pageSize: 5, sort: "downloads" })).items.filter((r) => r.downloadCount > 0);
+  const popularPyqs = (await listResources({ group: "pyq", pageSize: 4, sort: "downloads" })).items;
+  const popularNotes = (await listResources({ group: "notes", pageSize: 4, sort: "downloads" })).items;
+  const recentSyllabus = (await listResources({ group: "syllabus", pageSize: 4, sort: "recent" })).items;
+  const categories = (await all<{ slug: string; name: string; group: string; count: number }>(
     `SELECT c.slug, c.name, c.group_slug AS "group", COUNT(r.id) AS count
        FROM categories c LEFT JOIN resources r ON r.category_id=c.id AND r.status='published'
       GROUP BY c.id ORDER BY c.sort_order`,
-  ).map((c) => ({ ...c, count: Number(c.count) }));
-  const programmes = listProgrammes();
-  const faqs = all<{ id: string; question: string; answer: string }>(
+  )).map((c) => ({ ...c, count: Number(c.count) }));
+  const programmes = await listProgrammes();
+  const faqs = await all<{ id: string; question: string; answer: string }>(
     `SELECT id, question, answer FROM faqs WHERE published=1 ORDER BY sort_order LIMIT 6`,
   );
-  const announcements = all<{ id: string; title: string; body: string; tone: string }>(
+  const announcements = await all<{ id: string; title: string; body: string; tone: string }>(
     `SELECT id, title, body, tone FROM announcements WHERE active=1 ORDER BY created_at DESC LIMIT 2`,
   );
 
@@ -900,7 +900,7 @@ export async function searchSite(rawQuery: string, options: { page?: number } = 
   const parsed = parseSearchQuery(raw);
   let tokens = [...parsed.tokens];
 
-  const universities = all<{ id: string; slug: string; name: string; shortName: string; aliases: string | null }>(
+  const universities = await all<{ id: string; slug: string; name: string; shortName: string; aliases: string | null }>(
     `SELECT id, slug, name, short_name AS shortName, aliases FROM universities WHERE status='published'`,
   );
 
@@ -919,7 +919,7 @@ export async function searchSite(rawQuery: string, options: { page?: number } = 
   let branch: { slug: string; name: string } | undefined;
   if (university) {
     const uniRow = universities.find((u) => u.slug === university!.slug);
-    const branchRows = all<{ slug: string; name: string; code: string | null }>(
+    const branchRows = await all<{ slug: string; name: string; code: string | null }>(
       `SELECT slug, name, code FROM branches WHERE university_id = ? AND status='published'`,
       [uniRow!.id],
     );
@@ -938,7 +938,7 @@ export async function searchSite(rawQuery: string, options: { page?: number } = 
   }
 
   let categoryMatch: { slug: string } | undefined;
-  const categoryRows = all<{ slug: string; name: string; group: string }>(
+  const categoryRows = await all<{ slug: string; name: string; group: string }>(
     `SELECT slug, name, group_slug AS "group" FROM categories`,
   );
   for (const token of tokens) {
@@ -962,13 +962,13 @@ export async function searchSite(rawQuery: string, options: { page?: number } = 
     sort: "recent",
   };
 
-  let results = listResources(filters);
+  let results = await listResources(filters);
 
   // Typo tolerance: retry with the closest known subject name when nothing matched.
   let fuzzyTerm: string | undefined;
   if (results.total === 0 && tokens.length > 0 && !parsed.semester) {
     const joined = tokens.join(" ");
-    const subjectNames = all<{ name: string }>(`SELECT name FROM subjects WHERE status='published'`);
+    const subjectNames = await all<{ name: string }>(`SELECT name FROM subjects WHERE status='published'`);
     let best: { name: string; distance: number } | undefined;
     for (const candidate of subjectNames) {
       const distance = levenshtein(joined.toLowerCase(), candidate.name.toLowerCase());
@@ -976,14 +976,14 @@ export async function searchSite(rawQuery: string, options: { page?: number } = 
     }
     if (best && best.distance <= Math.max(2, Math.floor(joined.length / 4))) {
       fuzzyTerm = best.name;
-      results = listResources({ ...filters, q: best.name });
+      results = await listResources({ ...filters, q: best.name });
     }
   }
 
   const textQuery = tokens.join(" ");
 
   const subjectResults = textQuery
-    ? all<{
+    ? (await all<{
         id: string;
         slug: string;
         name: string;
@@ -1004,11 +1004,11 @@ export async function searchSite(rawQuery: string, options: { page?: number } = 
           likeTerm(fuzzyTerm ?? textQuery),
           textQuery.toUpperCase(),
         ],
-      ).map((s) => ({ ...s, resourceCount: Number(s.resourceCount) }))
+      )).map((s) => ({ ...s, resourceCount: Number(s.resourceCount) }))
     : [];
 
   const universityResults = textQuery
-    ? all<{ slug: string; name: string; shortName: string; state: string }>(
+    ? await all<{ slug: string; name: string; shortName: string; state: string }>(
         `SELECT slug, name, short_name AS shortName, state FROM universities
           WHERE status='published' AND (name LIKE ? OR short_name LIKE ? OR IFNULL(aliases,'') LIKE ?)
           LIMIT 6`,
@@ -1017,7 +1017,7 @@ export async function searchSite(rawQuery: string, options: { page?: number } = 
     : [];
 
   const programmeResults = textQuery
-    ? all<{ slug: string; name: string; shortName: string }>(
+    ? await all<{ slug: string; name: string; shortName: string }>(
         `SELECT slug, name, short_name AS shortName FROM programmes
           WHERE name LIKE ? OR short_name LIKE ? LIMIT 6`,
         [likeTerm(textQuery), likeTerm(textQuery)],
@@ -1035,31 +1035,31 @@ export async function searchSite(rawQuery: string, options: { page?: number } = 
   };
 }
 
-export function recordSearch(query: string, resultCount: number) {
+export async function recordSearch(query: string, resultCount: number) {
   const clean = query.trim().slice(0, 120);
   if (!clean) return;
-  run(`INSERT INTO search_queries (id, query, result_count) VALUES (lower(hex(randomblob(16))), ?, ?)`, [
+  await run(`INSERT INTO search_queries (id, query, result_count) VALUES (lower(hex(randomblob(16))), ?, ?)`, [
     clean,
     resultCount,
   ]);
 }
 
-export function getTrendingSearches(limit = 6): { query: string; count: number }[] {
-  return all<{ query: string; count: number }>(
+export async function getTrendingSearches(limit = 6): Promise<{ query: string; count: number }[]> {
+  return (await all<{ query: string; count: number }>(
     `SELECT query, COUNT(*) AS count FROM search_queries
       WHERE created_at >= datetime('now','-30 days')
       GROUP BY lower(query) ORDER BY count DESC LIMIT ?`,
     [limit],
-  ).map((r) => ({ query: r.query, count: Number(r.count) }));
+  )).map((r) => ({ query: r.query, count: Number(r.count) }));
 }
 
-export function getSuggestions(raw: string) {
+export async function getSuggestions(raw: string) {
   const q = raw.trim().slice(0, 60);
   if (q.length < 2) return [];
   const like = likeTerm(q);
   const items: { type: string; label: string; sublabel: string; href: string }[] = [];
 
-  for (const u of all<{ slug: string; name: string; shortName: string; state: string }>(
+  for (const u of await all<{ slug: string; name: string; shortName: string; state: string }>(
     `SELECT slug, name, short_name AS shortName, state FROM universities
       WHERE status='published' AND (name LIKE ? OR short_name LIKE ? OR IFNULL(aliases,'') LIKE ?)
       LIMIT 3`,
@@ -1068,7 +1068,7 @@ export function getSuggestions(raw: string) {
     items.push({ type: "University", label: u.shortName, sublabel: `${u.name} · ${u.state}`, href: `/universities/${u.slug}` });
   }
 
-  for (const s of all<{ slug: string; name: string; code: string | null; universityShort: string }>(
+  for (const s of await all<{ slug: string; name: string; code: string | null; universityShort: string }>(
     `SELECT s.slug, s.name, s.code, u.short_name AS universityShort
        FROM subjects s JOIN universities u ON u.id=s.university_id
       WHERE s.status='published' AND (s.name LIKE ? OR IFNULL(s.code,'') LIKE ?)
@@ -1083,7 +1083,7 @@ export function getSuggestions(raw: string) {
     });
   }
 
-  for (const r of all<{ slug: string; title: string; universityShort: string }>(
+  for (const r of await all<{ slug: string; title: string; universityShort: string }>(
     `SELECT r.slug, r.title, u.short_name AS universityShort
        FROM resources r JOIN universities u ON u.id=r.university_id
       WHERE r.status='published' AND r.title LIKE ? LIMIT 3`,
@@ -1097,14 +1097,14 @@ export function getSuggestions(raw: string) {
 
 /* -------------------------------------------------------------------- misc */
 
-export function getFaqs() {
-  return all<{ id: string; question: string; answer: string; category: string }>(
+export async function getFaqs() {
+  return await all<{ id: string; question: string; answer: string; category: string }>(
     `SELECT id, question, answer, category FROM faqs WHERE published=1 ORDER BY sort_order, question`,
   );
 }
 
-export function getCommunityLinks() {
-  return all<{
+export async function getCommunityLinks() {
+  return await all<{
     id: string;
     label: string;
     platform: string;
@@ -1117,21 +1117,21 @@ export function getCommunityLinks() {
   );
 }
 
-export function getAnnouncements() {
-  return all<{ id: string; title: string; body: string; tone: string }>(
+export async function getAnnouncements() {
+  return await all<{ id: string; title: string; body: string; tone: string }>(
     `SELECT id, title, body, tone FROM announcements WHERE active=1 ORDER BY created_at DESC LIMIT 4`,
   );
 }
 
-export function getActiveAds(slot: string) {
-  return all<{ id: string; title: string; body: string | null; imageUrl: string | null; targetUrl: string | null }>(
+export async function getActiveAds(slot: string) {
+  return (await all<{ id: string; title: string; body: string | null; imageUrl: string | null; targetUrl: string | null }>(
     `SELECT id, title, body, image_url AS imageUrl, target_url AS targetUrl
        FROM advertisements WHERE slot = ? AND active = 1 LIMIT 1`,
     [slot],
-  )[0] ?? null;
+  ))[0] ?? null;
 }
 
-export function getSiteSetting(key: string, fallback: string): string {
-  const row = one<{ value: string }>(`SELECT value FROM site_settings WHERE key = ?`, [key]);
+export async function getSiteSetting(key: string, fallback: string): Promise<string> {
+  const row = await one<{ value: string }>(`SELECT value FROM site_settings WHERE key = ?`, [key]);
   return row?.value ?? fallback;
 }

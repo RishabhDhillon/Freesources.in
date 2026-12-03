@@ -209,16 +209,19 @@ Without Containers, the recurring cost is the plan fee plus a few cents.
 
 ## 9. Limitations of this change
 
-1. **Not deployed.** No resource was created; `database_id` values in
-   `wrangler.jsonc` are placeholders.
+1. **Not deployed to an account.** No Cloudflare resource was created;
+   `database_id` values in `wrangler.jsonc` and `wrangler.web.jsonc` are
+   placeholders. The site Worker itself has been built and exercised locally
+   (see `docs/DEPLOY-CLOUDFLARE.md`).
 2. **Container never built or run.** No Docker on this machine. Its Dockerfile,
    HTTP contract and the Worker that fronts it are unexercised.
-3. **The Next.js site is not on Workers.** See `docs/ARCHITECTURE.md` §3 — the
-   request path still uses synchronous SQLite.
-4. **The admin portal still shows SQLite job state**, while the Cloudflare
-   Worker writes D1. Both are authoritative for their own runtime; they are not
-   yet the same database. The panels will show the Node worker's jobs until
-   Phase C2.
+3. **The Next.js site now runs on Workers** (Phase C2 is done): the data layer
+   is an async port with a D1 driver, files live in R2, and the Worker is built
+   with `@opennextjs/cloudflare`. See `docs/DEPLOY-CLOUDFLARE.md`.
+4. **One database per runtime still applies to the acquisition subsystem.** The
+   site and the deployed acquisition Worker both use D1 when deployed, but the
+   Node worker (`npm run worker`) uses the local SQLite file, so the two are only
+   the same database once the Node worker is retired in favour of Queues.
 5. **AI is inactive** (no key). Deterministic classification does run and is
    what produced the AKTU audit.
 6. **R2 was verified locally only** (Miniflare). The SigV4 Node driver and the

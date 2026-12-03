@@ -33,7 +33,7 @@ export async function reviewContribution(
   notes: string,
   adminId: string,
 ): Promise<ReviewResult> {
-  const contribution = one<ContributionRecord>(`SELECT * FROM contributions WHERE id = ?`, [id]);
+  const contribution = await one<ContributionRecord>(`SELECT * FROM contributions WHERE id = ?`, [id]);
   if (!contribution) return { ok: false, status: 404, message: "Contribution not found." };
   if (contribution.status !== "pending") {
     return { ok: false, status: 409, message: `This contribution is already ${contribution.status}.` };
@@ -43,11 +43,11 @@ export async function reviewContribution(
     if (notes.trim().length < 3) {
       return { ok: false, status: 422, message: "Add a short note explaining the rejection." };
     }
-    run(
+    await run(
       `UPDATE contributions SET status='rejected', review_notes=?, reviewed_at=datetime('now') WHERE id=?`,
       [notes.trim(), id],
     );
-    recordAudit(adminId, "reject", "contributions", id, notes.trim());
+    await recordAudit(adminId, "reject", "contributions", id, notes.trim());
     return { ok: true, status: "rejected" };
   }
 
@@ -63,10 +63,10 @@ export async function reviewContribution(
   }
 
   try {
-    const result = transaction(() => {
+    const result = await transaction(async () => {
       // Reuse a matching subject when one exists; otherwise create it.
       let subject = contribution.subject_code
-        ? one<{ id: string }>(
+        ? await one<{ id: string }>(
             `SELECT id FROM subjects WHERE university_id=? AND programme_id=? AND COALESCE(branch_id,'')=COALESCE(?,'')
                AND lower(code)=lower(?) AND semester=? LIMIT 1`,
             [
@@ -79,7 +79,7 @@ export async function reviewContribution(
           )
         : undefined;
 
-      subject ??= one<{ id: string }>(
+      subject ??= await one<{ id: string }>(
         `SELECT id FROM subjects WHERE university_id=? AND programme_id=? AND COALESCE(branch_id,'')=COALESCE(?,'')
            AND lower(name)=lower(?) AND semester=? LIMIT 1`,
         [
@@ -94,13 +94,13 @@ export async function reviewContribution(
       let subjectId = subject?.id;
       if (!subjectId) {
         subjectId = crypto.randomUUID();
-        run(
+        await run(
           `INSERT INTO subjects
              (id, slug, name, code, university_id, programme_id, branch_id, semester, status, is_sample)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'published', 0)`,
           [
             subjectId,
-            uniqueSlug("subjects", contribution.subject_name),
+            await uniqueSlug("subjects", contribution.subject_name),
             contribution.subject_name,
             contribution.subject_code,
             contribution.university_id,
@@ -112,8 +112,8 @@ export async function reviewContribution(
       }
 
       const resourceId = crypto.randomUUID();
-      const slug = uniqueSlug("resources", contribution.title);
-      run(
+      const slug = await uniqueSlug("resources", contribution.title);
+      await run(
         `INSERT INTO resources
            (id, slug, title, description, subject_id, category_id, university_id, college_id, programme_id, branch_id,
             semester, session, status, is_sample, contributor_name, uploaded_by, published_at)
@@ -136,14 +136,14 @@ export async function reviewContribution(
         ],
       );
 
-      run(
+      await run(
         `INSERT INTO resource_files
            (id, resource_id, storage_key, original_name, mime_type, size_bytes, label, is_primary)
          VALUES (?, ?, ?, ?, 'application/pdf', ?, 'Contributed file', 1)`,
         [crypto.randomUUID(), resourceId, copied.storageKey, copied.originalName, copied.sizeBytes],
       );
 
-      run(
+      await run(
         `UPDATE contributions
             SET status='approved', review_notes=?, reviewed_at=datetime('now'), resource_id=?
           WHERE id=?`,
@@ -153,7 +153,7 @@ export async function reviewContribution(
       return { resourceId, slug };
     });
 
-    recordAudit(adminId, "approve", "contributions", id, result.slug);
+    await recordAudit(adminId, "approve", "contributions", id, result.slug);
     return { ok: true, status: "approved", resourceId: result.resourceId, resourceSlug: result.slug };
   } catch {
     await deleteStoredFile(copied.storageKey);
@@ -161,18 +161,18 @@ export async function reviewContribution(
   }
 }
 
-export function getContributionFile(id: string) {
-  return one<{ file_path: string; file_name: string; file_size: number }>(
+export async function getContributionFile(id: string) {
+  return await one<{ file_path: string; file_name: string; file_size: number }>(
     `SELECT file_path, file_name, file_size FROM contributions WHERE id = ?`,
     [id],
   );
 }
 
-export function contributionReviewSummary() {
+export async function contributionReviewSummary() {
   return {
-    pending: one<{ n: number }>(`SELECT COUNT(*) AS n FROM contributions WHERE status='pending'`)?.n ?? 0,
-    approved: one<{ n: number }>(`SELECT COUNT(*) AS n FROM contributions WHERE status='approved'`)?.n ?? 0,
-    rejected: one<{ n: number }>(`SELECT COUNT(*) AS n FROM contributions WHERE status='rejected'`)?.n ?? 0,
+    pending: (await one<{ n: number }>(`SELECT COUNT(*) AS n FROM contributions WHERE status='pending'`))?.n ?? 0,
+    approved: (await one<{ n: number }>(`SELECT COUNT(*) AS n FROM contributions WHERE status='approved'`))?.n ?? 0,
+    rejected: (await one<{ n: number }>(`SELECT COUNT(*) AS n FROM contributions WHERE status='rejected'`))?.n ?? 0,
   };
 }
 

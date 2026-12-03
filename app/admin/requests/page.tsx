@@ -14,7 +14,7 @@ const FILTERS = [
 
 export default async function AdminRequestsPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const { status = "" } = await searchParams;
-  const allRows = listAdminRequests();
+  const allRows = await listAdminRequests();
   const rows = status ? allRows.filter((row) => row.status === status) : allRows;
   const count = (value: string) => allRows.filter((row) => row.status === value).length;
 

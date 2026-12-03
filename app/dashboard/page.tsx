@@ -35,7 +35,7 @@ const STATUS_STYLE: Record<string, string> = {
 export default async function DashboardPage() {
   const user = await requireUser();
 
-  const contributions = all<ContributionRow>(
+  const contributions = await all<ContributionRow>(
     `SELECT c.id, c.public_id AS publicId, c.title, c.status, c.created_at AS createdAt,
             c.review_notes AS reviewNotes, c.reviewed_at AS reviewedAt, c.file_name AS fileName,
             u.short_name AS universityShort, r.slug AS resourceSlug

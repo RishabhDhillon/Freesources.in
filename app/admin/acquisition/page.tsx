@@ -17,10 +17,10 @@ export default async function AcquisitionDashboard({
   searchParams: Promise<{ ok?: string; error?: string }>;
 }) {
   const { ok, error } = await searchParams;
-  const stats = getAcquisitionStats();
-  const settings = getSettings();
-  const runs = listRuns(6);
-  const events = listRecentEvents(8);
+  const stats = await getAcquisitionStats();
+  const settings = await getSettings();
+  const runs = await listRuns(6);
+  const events = await listRecentEvents(8);
   const storageInfo = storageConfig();
   const ai = aiConfig();
   const gs = ghostscriptBinary();

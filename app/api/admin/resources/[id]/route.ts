@@ -25,7 +25,7 @@ export async function PATCH(request: Request, { params }: Params) {
   const result = await saveResourceFromForm(form, { id, userId: auth.user.id });
   if (!result.ok) return NextResponse.json({ error: result.message, fields: result.fields }, { status: result.status });
 
-  recordAudit(auth.user.id, "update", "resources", id, result.slug);
+  await recordAudit(auth.user.id, "update", "resources", id, result.slug);
   return ok({ id, slug: result.slug, message: "Resource updated." });
 }
 
@@ -39,6 +39,6 @@ export async function DELETE(request: Request, { params }: Params) {
   const result = await deleteResource(id);
   if (!result.ok) return fail(result.message, result.status);
 
-  recordAudit(auth.user.id, "delete", "resources", id, result.slug);
+  await recordAudit(auth.user.id, "delete", "resources", id, result.slug);
   return ok({ message: "Resource deleted." });
 }

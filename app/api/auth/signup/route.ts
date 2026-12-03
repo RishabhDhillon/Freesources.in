@@ -24,11 +24,11 @@ export async function POST(request: Request) {
   if (parsed.error) return parsed.error;
   const { name, email, password } = parsed.data;
 
-  const existing = one<{ id: string }>("SELECT id FROM users WHERE email = ?", [email]);
+  const existing = await one<{ id: string }>("SELECT id FROM users WHERE email = ?", [email]);
   if (existing) return fail("An account with this email already exists. Try logging in.", 409, { email: "Email already registered." });
 
   const id = randomUUID();
-  run("INSERT INTO users (id, email, name, password_hash, role) VALUES (?, ?, ?, ?, 'student')", [
+  await run("INSERT INTO users (id, email, name, password_hash, role) VALUES (?, ?, ?, ?, 'student')", [
     id,
     email,
     name,

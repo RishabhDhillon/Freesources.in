@@ -58,15 +58,15 @@ async function main() {
 
   async function drain(jobId: string) {
     for (let i = 0; i < 25; i += 1) {
-      const row = one<{ state: string }>("SELECT state FROM ingestion_jobs WHERE id = ?", [jobId]);
+      const row = await one<{ state: string }>("SELECT state FROM ingestion_jobs WHERE id = ?", [jobId]);
       if (!row) break;
       if (!["queued", "running", "retry_scheduled"].includes(row.state)) break;
       await processJob(jobId);
     }
   }
 
-  function summarise(label: string, jobId: string): Summary {
-    const job = one<{
+  async function summarise(label: string, jobId: string): Promise<Summary> {
+    const job = await one<{
       state: string;
       stage: string;
       outcome: string | null;
@@ -74,7 +74,7 @@ async function main() {
       asset_id: string | null;
     }>("SELECT state, stage, outcome, outcome_detail, asset_id FROM ingestion_jobs WHERE id = ?", [jobId]);
     const asset = job?.asset_id
-      ? one<{
+      ? await one<{
           page_count: number | null;
           text_pages: number | null;
           is_scanned: number | null;
@@ -84,7 +84,8 @@ async function main() {
         ])
       : undefined;
     const repairs = Number(
-      one<{ count: number }>("SELECT COUNT(*) AS count FROM document_repairs WHERE job_id = ?", [jobId])?.count ?? 0,
+      (await one<{ count: number }>("SELECT COUNT(*) AS count FROM document_repairs WHERE job_id = ?", [jobId]))?.count ??
+        0,
     );
     return {
       case: label,
@@ -135,7 +136,7 @@ async function main() {
     userId: "acceptance",
   });
   await drain(uploaded.jobId);
-  const legit = summarise("legitimate PYQ (manual upload, real PDF)", uploaded.jobId);
+  const legit = await summarise("legitimate PYQ (manual upload, real PDF)", uploaded.jobId);
 
   // 2. The identical bytes again: must be reported as a duplicate, not a failure.
   const duplicate = await startManualUpload({
@@ -146,7 +147,7 @@ async function main() {
     userId: "acceptance",
   });
   await drain(duplicate.jobId);
-  const dup = summarise("identical file (duplicate)", duplicate.jobId);
+  const dup = await summarise("identical file (duplicate)", duplicate.jobId);
 
   // 3. A scanned document: pages with no text layer. Valid, reviewable, not invalid.
   const scan = await PDFDocument.create();
@@ -161,7 +162,7 @@ async function main() {
     userId: "acceptance",
   });
   await drain(scanned.jobId);
-  const scanSummary = summarise("scanned PDF with no text layer", scanned.jobId);
+  const scanSummary = await summarise("scanned PDF with no text layer", scanned.jobId);
 
   // 4. An HTML page saved as .pdf. This is the one genuinely invalid case.
   const html = Buffer.from("<!DOCTYPE html><html><body><h1>Sign in to download</h1></body></html>");
@@ -173,7 +174,7 @@ async function main() {
     userId: "acceptance",
   });
   await drain(htmlJob.jobId);
-  const htmlSummary = summarise("HTML served as a PDF", htmlJob.jobId);
+  const htmlSummary = await summarise("HTML served as a PDF", htmlJob.jobId);
 
   const results = [legit, dup, scanSummary, htmlSummary];
   console.log(JSON.stringify({ sha256: sha256(paperBytes).slice(0, 16), results }, null, 2));
@@ -189,7 +190,7 @@ async function main() {
   if (scanSummary.isScanned !== 1) failures.push("the scan flag was not stored on the asset");
   if (htmlSummary.outcome !== "invalid_document") failures.push(`HTML-as-PDF was ${htmlSummary.outcome}`);
 
-  const assets = all<{ id: string; page_count: number }>("SELECT id, page_count FROM document_assets");
+  const assets = await all<{ id: string; page_count: number }>("SELECT id, page_count FROM document_assets");
   // One asset for the paper and one for the scan; the duplicate must reuse the
   // existing asset rather than storing a second copy, and an HTML page stores none.
   if (assets.length !== 2) failures.push(`expected 2 stored assets, found ${assets.length}`);

@@ -15,7 +15,7 @@ const STATUSES = [
 
 export default async function TicketDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const row = getAdminTicket(id);
+  const row = await getAdminTicket(id);
   if (!row) notFound();
 
   return (

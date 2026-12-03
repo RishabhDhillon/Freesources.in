@@ -23,10 +23,10 @@ export async function PATCH(request: Request, { params }: Params) {
   }
   if (!body || typeof body !== "object") return fail("Invalid request body.", 400);
 
-  const result = saveEntity(entity, body as Record<string, unknown>, id);
+  const result = await saveEntity(entity, body as Record<string, unknown>, id);
   if (!result.ok) return NextResponse.json({ error: result.message, fields: result.fields }, { status: result.status });
 
-  recordAudit(auth.user.id, "update", entity, id);
+  await recordAudit(auth.user.id, "update", entity, id);
   return ok({ id, message: "Changes saved." });
 }
 
@@ -37,9 +37,9 @@ export async function DELETE(request: Request, { params }: Params) {
   if (blocked) return blocked;
 
   const { entity, id } = await params;
-  const result = deleteEntity(entity, id);
+  const result = await deleteEntity(entity, id);
   if (!result.ok) return fail(result.message, result.status);
 
-  recordAudit(auth.user.id, "delete", entity, id);
+  await recordAudit(auth.user.id, "delete", entity, id);
   return ok({ message: "Deleted." });
 }

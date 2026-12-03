@@ -18,8 +18,8 @@ export default async function AdminContributionsPage({
   searchParams: Promise<{ status?: string }>;
 }) {
   const { status = "" } = await searchParams;
-  const rows = listContributions(status);
-  const summary = contributionReviewSummary();
+  const rows = await listContributions(status);
+  const summary = await contributionReviewSummary();
 
   return (
     <div className="space-y-4">

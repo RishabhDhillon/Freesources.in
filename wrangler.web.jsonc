@@ -1,0 +1,44 @@
+/**
+ * Cloudflare configuration for the Next.js site Worker.
+ *
+ * Separate from `wrangler.jsonc` (the acquisition worker) and
+ * `wrangler.pdf.jsonc` (the PDF container worker): this one serves the site
+ * itself through @opennextjs/cloudflare.
+ *
+ * Build:   npx opennextjs-cloudflare build
+ * Local:   npx wrangler dev --local --config wrangler.web.jsonc
+ * Deploy:  npx wrangler deploy --config wrangler.web.jsonc
+ *
+ * `database_id` must be replaced with the id `wrangler d1 create` prints for
+ * your account. Local development (`--local`) ignores it.
+ */
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "freeresources-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "preview_urls": true,
+
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "freeresources-production",
+      "database_id": "REPLACE_WITH_WEB_D1_ID",
+      "migrations_dir": "db/d1"
+    }
+  ],
+
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "freeresources-files" }],
+
+  "vars": {
+    "MAX_UPLOAD_MB": "20"
+  }
+}

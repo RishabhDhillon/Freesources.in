@@ -286,10 +286,10 @@ export function systemPrompt(page: string | null): string {
 export async function runReadTool(name: string, input: Record<string, unknown>): Promise<ToolResult> {
   switch (name) {
     case "acquisition_stats":
-      return { ok: true, data: getAcquisitionStats() };
+      return { ok: true, data: await getAcquisitionStats() };
 
     case "find_missing_subjects":
-      return { ok: true, data: listCoverageGaps("aktu", Math.min(Number(input.limit) || 20, 50)) };
+      return { ok: true, data: await listCoverageGaps("aktu", Math.min(Number(input.limit) || 20, 50)) };
 
     case "search_institutions": {
       const query = arg(input, "query");
@@ -297,7 +297,7 @@ export async function runReadTool(name: string, input: Record<string, unknown>):
       const like = `%${query}%`;
       return {
         ok: true,
-        data: all(
+        data: await all(
           `SELECT i.id, i.name, i.kind, i.status,
                   (SELECT GROUP_CONCAT(cu.scheme_label, ', ') FROM institution_curricula m
                      JOIN curricula cu ON cu.id=m.curriculum_id WHERE m.institution_id=i.id) AS curricula
@@ -312,7 +312,7 @@ export async function runReadTool(name: string, input: Record<string, unknown>):
     case "inspect_ingestion_jobs":
       return {
         ok: true,
-        data: listJobs({ state: arg(input, "state") || undefined, limit: Math.min(Number(input.limit) || 20, 50) }).map((job) => ({
+        data: (await listJobs({ state: arg(input, "state") || undefined, limit: Math.min(Number(input.limit) || 20, 50) })).map((job) => ({
           id: job.id,
           stage: job.stage,
           state: job.state,
@@ -327,7 +327,7 @@ export async function runReadTool(name: string, input: Record<string, unknown>):
     case "inspect_document": {
       const assetId = arg(input, "assetId");
       const asset = assetId
-        ? one(
+        ? await one(
             `SELECT a.id, a.original_filename, a.size_bytes, a.page_count, a.source_url, a.source_domain,
                     (SELECT v.size_bytes FROM document_versions v WHERE v.asset_id=a.id AND v.kind='optimized') AS optimized_bytes,
                     (SELECT v.profile FROM document_versions v WHERE v.asset_id=a.id AND v.kind='optimized') AS profile
@@ -340,7 +340,7 @@ export async function runReadTool(name: string, input: Record<string, unknown>):
 
     case "coverage_report_for_subject": {
       const filter = arg(input, "subjectName").toLowerCase();
-      const rows = subjectCoverageAll()
+      const rows = (await subjectCoverageAll())
         .filter((row) => !filter || row.name.toLowerCase().includes(filter))
         .map((row) => ({
           subject: row.name,
@@ -356,11 +356,11 @@ export async function runReadTool(name: string, input: Record<string, unknown>):
           syllabus: row.syllabus,
           missing: row.missing,
         }));
-      return { ok: true, data: { subjects: rows, recommendation: recommendNextJob() } };
+      return { ok: true, data: { subjects: rows, recommendation: await recommendNextJob() } };
     }
 
     case "list_source_recommendations": {
-      const rows = listRecommendations("pending").map((row) => ({
+      const rows = (await listRecommendations("pending")).map((row) => ({
         id: row.id,
         name: row.name,
         domain: row.domain,
@@ -374,12 +374,12 @@ export async function runReadTool(name: string, input: Record<string, unknown>):
     }
 
     case "generate_coverage_report": {
-      const gaps = listCoverageGaps("aktu", 200);
-      const bySemester = all<{ semester: number; total: number }>(
+      const gaps = await listCoverageGaps("aktu", 200);
+      const bySemester = await all<{ semester: number; total: number }>(
         `SELECT s.semester, COUNT(*) AS total FROM subjects s JOIN universities u ON u.id=s.university_id
           WHERE u.slug='aktu' AND s.status='published' GROUP BY s.semester ORDER BY s.semester`,
       );
-      const covered = all<{ semester: number; total: number }>(
+      const covered = await all<{ semester: number; total: number }>(
         `SELECT s.semester, COUNT(DISTINCT s.id) AS total
            FROM subjects s JOIN universities u ON u.id=s.university_id
            JOIN resources r ON r.subject_id=s.id AND r.status='published'
@@ -407,9 +407,9 @@ export async function runReadTool(name: string, input: Record<string, unknown>):
 
 /* ------------------------------------------------------------- proposals */
 
-export function proposeAction(conversationId: string | null, name: string, input: Record<string, unknown>, userId: string): string {
+export async function proposeAction(conversationId: string | null, name: string, input: Record<string, unknown>, userId: string): Promise<string> {
   const actionId = newId();
-  run(
+  await run(
     `INSERT INTO copilot_actions (id, conversation_id, tool, input, status, proposed_by)
      VALUES (?, ?, ?, ?, 'proposed', ?)`,
     [actionId, conversationId, name, JSON.stringify(input), userId],
@@ -418,7 +418,7 @@ export function proposeAction(conversationId: string | null, name: string, input
 }
 
 export async function executeConfirmedAction(actionId: string, userId: string): Promise<ToolResult> {
-  const action = one<{ id: string; tool: string; input: string; status: string }>(
+  const action = await one<{ id: string; tool: string; input: string; status: string }>(
     "SELECT id, tool, input, status FROM copilot_actions WHERE id = ?",
     [actionId],
   );
@@ -433,18 +433,18 @@ export async function executeConfirmedAction(actionId: string, userId: string): 
     result = { ok: false, error: error instanceof Error ? error.message : "The action failed." };
   }
 
-  run(
+  await run(
     `UPDATE copilot_actions SET status=?, result=?, executed_by=?, executed_at=datetime('now') WHERE id=?`,
     [result.ok ? "executed" : "failed", JSON.stringify(result).slice(0, 4000), userId, actionId],
   );
-  auditAcquisition(userId, `copilot.${action.tool}`, "copilot_action", actionId, { input, ok: result.ok });
+  await auditAcquisition(userId, `copilot.${action.tool}`, "copilot_action", actionId, { input, ok: result.ok });
   return result;
 }
 
 async function executeMutation(tool: string, input: Record<string, unknown>, userId: string): Promise<ToolResult> {
   switch (tool) {
     case "start_discovery_job": {
-      const runId = createRun({
+      const runId = await createRun({
         mode: "gap",
         scope: {
           universitySlug: "aktu",
@@ -460,46 +460,46 @@ async function executeMutation(tool: string, input: Record<string, unknown>, use
 
     case "pause_discovery_job": {
       const runId = arg(input, "runId");
-      setRunStatus(runId, "paused");
+      await setRunStatus(runId, "paused");
       return { ok: true, data: { runId, status: "paused" } };
     }
 
     case "retry_failed_jobs": {
-      const failed = all<{ id: string }>(
+      const failed = await all<{ id: string }>(
         "SELECT id FROM ingestion_jobs WHERE state='failed' LIMIT ?",
         [Math.min(Number(input.limit) || 20, 100)],
       );
-      for (const job of failed) retryJob(job.id, "Retried by the copilot after confirmation.");
+      for (const job of failed) await retryJob(job.id, "Retried by the copilot after confirmation.");
       return { ok: true, data: { retried: failed.length } };
     }
 
     case "approve_document": {
       const jobId = arg(input, "jobId");
-      approveJob(jobId, userId, { filename: arg(input, "filename") || undefined });
+      await approveJob(jobId, userId, { filename: arg(input, "filename") || undefined });
       return { ok: true, data: { jobId, status: "queued_for_publication" } };
     }
 
     case "update_document_metadata": {
       const jobId = arg(input, "jobId");
-      const job = getJobRecord(jobId);
+      const job = await getJobRecord(jobId);
       if (!job) return { ok: false, error: "Job not found." };
       const patch: Record<string, unknown> = {};
       for (const key of ["title", "subjectCode", "academicYear", "filename"]) {
         if (arg(input, key)) patch[key] = arg(input, key);
       }
       const payload = parsePayload(job);
-      updatePayload(jobId, { adminMetadata: { ...((payload.adminMetadata as object) ?? {}), ...patch } });
-      recordEvent(jobId, job.stage, job.state, "Metadata updated via copilot.", "info", patch);
+      await updatePayload(jobId, { adminMetadata: { ...((payload.adminMetadata as object) ?? {}), ...patch } });
+      await recordEvent(jobId, job.stage, job.state, "Metadata updated via copilot.", "info", patch);
       return { ok: true, data: patch };
     }
 
     case "research_sources": {
       const command = arg(input, "command");
       if (!command) return { ok: false, error: "A research command is required." };
-      const parsed = parseCommand(command);
+      const parsed = await parseCommand(command);
       const subject = arg(input, "subjectId") || parsed.subjectId;
       const row = subject
-        ? one<{ id: string; name: string; semester: number }>("SELECT id, name, semester FROM subjects WHERE id = ?", [subject])
+        ? await one<{ id: string; name: string; semester: number }>("SELECT id, name, semester FROM subjects WHERE id = ?", [subject])
         : undefined;
       const result = await researchSources({
         command,
@@ -527,8 +527,8 @@ async function executeMutation(tool: string, input: Record<string, unknown>, use
         : ["notes", "pyq"];
       const domains = Array.isArray(input.sourceDomains)
         ? (input.sourceDomains as unknown[]).filter((domain): domain is string => typeof domain === "string")
-        : listRecommendations("approved").map((row) => row.domain);
-      const runId = createRun({
+        : (await listRecommendations("approved")).map((row) => row.domain);
+      const runId = await createRun({
         mode: "source",
         scope: {
           universitySlug: "aktu",
@@ -547,9 +547,9 @@ async function executeMutation(tool: string, input: Record<string, unknown>, use
     case "update_admin_settings": {
       const key = arg(input, "key");
       const value = arg(input, "value");
-      const allowed = Object.keys(getSettings());
+      const allowed = Object.keys(await getSettings());
       if (!allowed.includes(key)) return { ok: false, error: `Unknown setting ${key}.` };
-      setSetting(key, value);
+      await setSetting(key, value);
       return { ok: true, data: { key, value } };
     }
 
@@ -558,8 +558,8 @@ async function executeMutation(tool: string, input: Record<string, unknown>, use
   }
 }
 
-export function conversationMessages(conversationId: string): ChatMessage[] {
-  const rows = all<{ role: string; content: string; tool_calls: string | null }>(
+export async function conversationMessages(conversationId: string): Promise<ChatMessage[]> {
+  const rows = await all<{ role: string; content: string; tool_calls: string | null }>(
     "SELECT role, content, tool_calls FROM copilot_messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 40",
     [conversationId],
   );
@@ -572,24 +572,24 @@ export function conversationMessages(conversationId: string): ChatMessage[] {
     );
 }
 
-export function saveMessage(conversationId: string, role: "user" | "assistant" | "tool", content: string, toolCalls?: unknown): void {
-  run(
+export async function saveMessage(conversationId: string, role: "user" | "assistant" | "tool", content: string, toolCalls?: unknown): Promise<void> {
+  await run(
     `INSERT INTO copilot_messages (id, conversation_id, role, content, tool_calls) VALUES (?, ?, ?, ?, ?)`,
     [newId(), conversationId, role, content.slice(0, 20000), toolCalls === undefined ? null : JSON.stringify(toolCalls)],
   );
-  run(`UPDATE copilot_conversations SET updated_at = datetime('now') WHERE id = ?`, [conversationId]);
+  await run(`UPDATE copilot_conversations SET updated_at = datetime('now') WHERE id = ?`, [conversationId]);
 }
 
-export function ensureConversation(conversationId: string | null, userId: string, page: string | null): string {
+export async function ensureConversation(conversationId: string | null, userId: string, page: string | null): Promise<string> {
   if (conversationId) {
-    const existing = one<{ id: string }>("SELECT id FROM copilot_conversations WHERE id = ? AND user_id = ?", [
+    const existing = await one<{ id: string }>("SELECT id FROM copilot_conversations WHERE id = ? AND user_id = ?", [
       conversationId,
       userId,
     ]);
     if (existing) return existing.id;
   }
   const id = newId();
-  run(`INSERT INTO copilot_conversations (id, user_id, context_page) VALUES (?, ?, ?)`, [id, userId, page]);
+  await run(`INSERT INTO copilot_conversations (id, user_id, context_page) VALUES (?, ?, ?)`, [id, userId, page]);
   return id;
 }
 

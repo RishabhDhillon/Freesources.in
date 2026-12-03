@@ -36,19 +36,19 @@ const GROUPS = [
   { key: "syllabus", label: "Syllabus" },
 ] as const;
 
-function countByGroup(subjectId: string, group: string): number {
+async function countByGroup(subjectId: string, group: string): Promise<number> {
   return Number(
-    one<{ c: number }>(
+    (await one<{ c: number }>(
       `SELECT COUNT(*) AS c FROM resources r JOIN categories c ON c.id = r.category_id
         WHERE r.subject_id = ? AND r.status = 'published' AND r.is_sample = 0 AND c.group_slug = ?`,
       [subjectId, group],
-    )?.c ?? 0,
+    ))?.c ?? 0,
   );
 }
 
 /** PYQs for a subject, by the academic year recorded on the resource. */
-export function pyqYears(subjectId: string): number[] {
-  const rows = all<{ session: string | null }>(
+export async function pyqYears(subjectId: string): Promise<number[]> {
+  const rows = await all<{ session: string | null }>(
     `SELECT DISTINCT r.session FROM resources r JOIN categories c ON c.id = r.category_id
       WHERE r.subject_id = ? AND r.status = 'published' AND r.is_sample = 0
         AND c.group_slug = 'pyq' AND r.session IS NOT NULL`,
@@ -61,8 +61,8 @@ export function pyqYears(subjectId: string): number[] {
   return [...years].sort();
 }
 
-export function subjectCoverage(subjectId: string): SubjectCoverage | null {
-  const subject = one<{ id: string; name: string; code: string | null; semester: number; programme: string }>(
+export async function subjectCoverage(subjectId: string): Promise<SubjectCoverage | null> {
+  const subject = await one<{ id: string; name: string; code: string | null; semester: number; programme: string }>(
     `SELECT s.id, s.name, s.code, s.semester, p.short_name AS programme
        FROM subjects s JOIN programmes p ON p.id = s.programme_id
       WHERE s.id = ?`,
@@ -71,30 +71,30 @@ export function subjectCoverage(subjectId: string): SubjectCoverage | null {
   if (!subject) return null;
 
   const published = Number(
-    one<{ c: number }>("SELECT COUNT(*) AS c FROM resources WHERE subject_id = ? AND status='published' AND is_sample = 0", [
+    (await one<{ c: number }>("SELECT COUNT(*) AS c FROM resources WHERE subject_id = ? AND status='published' AND is_sample = 0", [
       subjectId,
-    ])?.c ?? 0,
+    ]))?.c ?? 0,
   );
   const pending = Number(
-    one<{ c: number }>(
+    (await one<{ c: number }>(
       `SELECT COUNT(*) AS c FROM ingestion_jobs j
         WHERE j.state IN ('awaiting_approval','needs_review')
           AND json_extract(j.payload, '$.subjectId') = ?`,
       [subjectId],
-    )?.c ?? 0,
+    ))?.c ?? 0,
   );
 
-  const notes = countByGroup(subjectId, "notes");
-  const pyq = countByGroup(subjectId, "pyq");
-  const lab = countByGroup(subjectId, "practical");
-  const syllabus = countByGroup(subjectId, "syllabus");
+  const notes = await countByGroup(subjectId, "notes");
+  const pyq = await countByGroup(subjectId, "pyq");
+  const lab = await countByGroup(subjectId, "practical");
+  const syllabus = await countByGroup(subjectId, "syllabus");
   const solved = Number(
-    one<{ c: number }>(
+    (await one<{ c: number }>(
       `SELECT COUNT(*) AS c FROM resources r JOIN categories c ON c.id = r.category_id
         WHERE r.subject_id = ? AND r.status='published' AND r.is_sample = 0 AND c.group_slug = 'pyq'
           AND (r.title LIKE '%Solved%' OR r.title LIKE '%Solution%')`,
       [subjectId],
-    )?.c ?? 0,
+    ))?.c ?? 0,
   );
 
   const missing: string[] = [];
@@ -113,20 +113,21 @@ export function subjectCoverage(subjectId: string): SubjectCoverage | null {
     solved,
     lab,
     syllabus,
-    pyqYears: pyqYears(subjectId),
+    pyqYears: await pyqYears(subjectId),
     missing,
   };
 }
 
-export function subjectCoverageAll(semester?: number | null): SubjectCoverage[] {
-  const subjects = all<{ id: string }>(
+export async function subjectCoverageAll(semester?: number | null): Promise<SubjectCoverage[]> {
+  const subjects = await all<{ id: string }>(
     `SELECT s.id FROM subjects s JOIN universities u ON u.id = s.university_id
       WHERE u.slug = 'aktu' AND s.status = 'published' AND s.is_sample = 0
         ${semester ? "AND s.semester = ?" : ""}
       ORDER BY s.semester, s.name`,
     semester ? [semester] : [],
   );
-  return subjects.map((subject) => subjectCoverage(subject.id)).filter((row): row is SubjectCoverage => Boolean(row));
+  const rows = await Promise.all(subjects.map((subject) => subjectCoverage(subject.id)));
+  return rows.filter((row): row is SubjectCoverage => Boolean(row));
 }
 
 export type CoverageRecommendation = {
@@ -140,8 +141,8 @@ export type CoverageRecommendation = {
  * Deterministic next-best job: weakest subjects first, notes before PYQs,
  * then missing PYQ years. No model required, so it cannot hallucinate coverage.
  */
-export function recommendNextJob(semester?: number | null): CoverageRecommendation {
-  const rows = subjectCoverageAll(semester).sort((a, b) => a.verified - b.verified || a.name.localeCompare(b.name));
+export async function recommendNextJob(semester?: number | null): Promise<CoverageRecommendation> {
+  const rows = (await subjectCoverageAll(semester)).sort((a, b) => a.verified - b.verified || a.name.localeCompare(b.name));
   const empty = rows.find((row) => row.verified === 0);
   if (empty) {
     return {
@@ -178,8 +179,8 @@ export function recommendNextJob(semester?: number | null): CoverageRecommendati
   };
 }
 
-export function coverageSummary(semester?: number | null) {
-  const rows = subjectCoverageAll(semester);
+export async function coverageSummary(semester?: number | null) {
+  const rows = await subjectCoverageAll(semester);
   return {
     subjects: rows.length,
     verified: rows.reduce((sum, row) => sum + row.verified, 0),

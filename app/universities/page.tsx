@@ -20,7 +20,7 @@ export default async function UniversitiesPage({ searchParams }: { searchParams:
   const state = first(params.state) ?? "";
   const type = first(params.type) ?? "";
 
-  const universities = listUniversities({ q: q || undefined, state: state || undefined, type: type || undefined });
+  const universities = await listUniversities({ q: q || undefined, state: state || undefined, type: type || undefined });
 
   return (
     <>

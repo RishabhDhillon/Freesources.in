@@ -29,7 +29,7 @@ export default async function SourcesPage({
   searchParams: Promise<{ ok?: string; error?: string }>;
 }) {
   const { ok, error } = await searchParams;
-  const sources = listSources();
+  const sources = await listSources();
 
   return (
     <div className="space-y-4">

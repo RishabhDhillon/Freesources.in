@@ -113,17 +113,17 @@ test("approved sources can be recorded and flow into discovery_sources", async (
     { fetchImpl: mockFetch(), search: async () => MOCK_RESULTS.slice(0, 2) },
   );
   assert.equal(outcome.status, "completed");
-  const pending = research.listRecommendations("pending");
+  const pending = await research.listRecommendations("pending");
   assert.ok(pending.length >= 1);
 
   const target = pending[0];
-  const decision = research.decideRecommendation(target.id, "approved", "admin-1");
+  const decision = await research.decideRecommendation(target.id, "approved", "admin-1");
   assert.equal(decision.ok, true);
-  research.ensureDiscoverySource(target.domain, "admin-1");
+  await research.ensureDiscoverySource(target.domain, "admin-1");
   const source = db.prepare("SELECT enabled FROM discovery_sources WHERE domain = ?").get(target.domain) as { enabled: number };
   assert.equal(source.enabled, 1);
 
-  const again = research.decideRecommendation(target.id, "rejected", "admin-1");
+  const again = await research.decideRecommendation(target.id, "rejected", "admin-1");
   assert.equal(again.ok, false, "a decided recommendation cannot be decided twice");
 });
 

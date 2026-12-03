@@ -461,8 +461,8 @@ async function refineWithAi(
   }
 }
 
-function knownDomains(): Set<string> {
-  const rows = all<{ domain: string }>("SELECT domain FROM discovery_sources UNION SELECT domain FROM source_recommendations");
+async function knownDomains(): Promise<Set<string>> {
+  const rows = await all<{ domain: string }>("SELECT domain FROM discovery_sources UNION SELECT domain FROM source_recommendations");
   return new Set(rows.map((row) => row.domain.toLowerCase()));
 }
 
@@ -484,16 +484,16 @@ export async function researchSources(
   // An injected search function (tests, or a future provider adapter) is a
   // configured provider in its own right; otherwise the real provider must be.
   const injectedSearch = deps.search;
-  const search = injectedSearch ?? ((query: string) => webSearch(query, { count: 10, fetchImpl: deps.fetchImpl }));
+  const search = injectedSearch ?? (async (query: string) => await webSearch(query, { count: 10, fetchImpl: deps.fetchImpl }));
   const persist = deps.persist !== false;
   const runId = `res_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const info = searchProviderInfo();
   const searchProviderName = injectedSearch ? "injected" : info.provider;
   const providerConfigured = Boolean(injectedSearch) || info.configured;
 
-  const recordRun = (status: ResearchOutcome["status"], error: string | null, found: number, provider: string | null) => {
+  const recordRun = async (status: ResearchOutcome["status"], error: string | null, found: number, provider: string | null) => {
     if (!persist) return;
-    run(
+    await run(
       `INSERT INTO research_runs (id, command, subject_id, kinds, year_from, year_to, status, provider, search_provider, error, found, created_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
@@ -515,7 +515,7 @@ export async function researchSources(
 
   if (!providerConfigured) {
     const message = `No web-search provider is configured. Set ${info.keyVariable} to let the agent research sources.`;
-    recordRun("not_configured", message, 0, null);
+    await recordRun("not_configured", message, 0, null);
     return {
       runId,
       status: "not_configured",
@@ -540,7 +540,7 @@ export async function researchSources(
 
   if (results.length === 0) {
     const message = errors[0] ?? "The search provider returned no results.";
-    recordRun("failed", message, 0, searchProviderName);
+    await recordRun("failed", message, 0, searchProviderName);
     if (/not configured/i.test(message)) {
       return { runId, status: "not_configured", message, recommendations: [], aiUsed: false, searchProvider: null, queries };
     }
@@ -583,7 +583,7 @@ export async function researchSources(
     probes.set(candidate.domain, await probeDomain(candidate.domain, deps.fetchImpl ?? fetch));
   }
 
-  const known = knownDomains();
+  const known = await knownDomains();
   let recommendations = candidates.map((candidate) => {
     const probe = probes.get(candidate.domain) ?? { reachable: false, robotsAllowed: null };
     const item = deterministicRecommendation({ domain: candidate.domain, hits: candidate.hits, ...probe });
@@ -605,7 +605,7 @@ export async function researchSources(
          coverage, quality, collection_method, limitations, direct_download, robots_allowed, duplicate_of, status, created_by)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`;
     for (const item of recommendations) {
-      run(insert, [
+      await run(insert, [
         `src_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 9)}`,
         input.command.slice(0, 1000),
         input.subjectId ?? null,
@@ -628,7 +628,7 @@ export async function researchSources(
     }
   }
 
-  recordRun("completed", null, recommendations.length, searchProviderName);
+  await recordRun("completed", null, recommendations.length, searchProviderName);
   return {
     runId,
     status: "completed",
@@ -645,8 +645,8 @@ export async function researchSources(
 
 /* ------------------------------------------------------- decision helpers */
 
-export function listRecommendations(status?: string) {
-  return all<{
+export async function listRecommendations(status?: string) {
+  return await all<{
     id: string;
     name: string;
     domain: string;
@@ -674,18 +674,18 @@ export function listRecommendations(status?: string) {
   );
 }
 
-export function decideRecommendation(
+export async function decideRecommendation(
   id: string,
   decision: "approved" | "rejected",
   userId: string,
-): { ok: boolean; error?: string; domains?: string[] } {
-  const row = one<{ id: string; status: string; domain: string }>(
+): Promise<{ ok: boolean; error?: string; domains?: string[] }> {
+  const row = await one<{ id: string; status: string; domain: string }>(
     "SELECT id, status, domain FROM source_recommendations WHERE id = ?",
     [id],
   );
   if (!row) return { ok: false, error: "That recommendation no longer exists." };
   if (row.status !== "pending") return { ok: false, error: `That recommendation was already ${row.status}.` };
-  run("UPDATE source_recommendations SET status = ?, decided_by = ?, decided_at = datetime('now') WHERE id = ?", [
+  await run("UPDATE source_recommendations SET status = ?, decided_by = ?, decided_at = datetime('now') WHERE id = ?", [
     decision,
     userId,
     id,
@@ -694,28 +694,28 @@ export function decideRecommendation(
 }
 
 /** Approved domains become monitored sources, which is what the crawler reads. */
-export function ensureDiscoverySource(domain: string, userId: string | null): void {
-  const existing = one<{ id: string }>("SELECT id FROM discovery_sources WHERE domain = ?", [domain]);
+export async function ensureDiscoverySource(domain: string, userId: string | null): Promise<void> {
+  const existing = await one<{ id: string }>("SELECT id FROM discovery_sources WHERE domain = ?", [domain]);
   if (existing) {
-    run("UPDATE discovery_sources SET enabled = 1 WHERE id = ?", [existing.id]);
+    await run("UPDATE discovery_sources SET enabled = 1 WHERE id = ?", [existing.id]);
     return;
   }
-  run(
+  await run(
     `INSERT INTO discovery_sources (id, domain, label, kind, credibility, enabled, access_status)
      VALUES (?, ?, ?, ?, ?, 1, 'unknown')`,
     [`src_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, domain, domain, classifyDomain(domain) === "official" ? "official" : "repository", classifyDomain(domain) === "official" ? 0.95 : 0.6],
   );
 }
 
-export function researchStatus() {
-  const stats = getAcquisitionStats();
+export async function researchStatus() {
+  const stats = await getAcquisitionStats();
   return {
     ai: aiProviderInfo(),
     search: searchProviderInfo(),
     pendingRecommendations: Number(
-      one<{ c: number }>("SELECT COUNT(*) AS c FROM source_recommendations WHERE status = 'pending'")?.c ?? 0,
+      (await one<{ c: number }>("SELECT COUNT(*) AS c FROM source_recommendations WHERE status = 'pending'"))?.c ?? 0,
     ),
-    approvedSources: Number(one<{ c: number }>("SELECT COUNT(*) AS c FROM discovery_sources WHERE enabled = 1")?.c ?? 0),
+    approvedSources: Number((await one<{ c: number }>("SELECT COUNT(*) AS c FROM discovery_sources WHERE enabled = 1"))?.c ?? 0),
     stats,
   };
 }

@@ -12,7 +12,7 @@ type Props = {
   resourceSlug?: string | null;
 };
 
-export default function ContributionReview({ id, title, status, resourceSlug }: Props) {
+export default async function ContributionReview({ id, title, status, resourceSlug }: Props) {
   const router = useRouter();
   const [notes, setNotes] = useState("");
   const [pending, setPending] = useState<"approve" | "reject" | null>(null);
@@ -96,12 +96,12 @@ export default function ContributionReview({ id, title, status, resourceSlug }: 
       />
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <button type="button" onClick={() => submit("approve")} disabled={pending !== null} className="btn btn-primary">
+        <button type="button" onClick={async () => await submit("approve")} disabled={pending !== null} className="btn btn-primary">
           <CheckCircle2 size={15} /> {pending === "approve" ? "Publishing…" : "Approve & publish"}
         </button>
         <button
           type="button"
-          onClick={() => submit("reject")}
+          onClick={async () => await submit("reject")}
           disabled={pending !== null || notes.trim().length < 3}
           className="btn btn-secondary text-red-700"
         >

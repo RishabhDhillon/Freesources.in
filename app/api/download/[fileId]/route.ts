@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ fileId: string }> }) {
   const { fileId } = await params;
-  const file = getPublishedFile(fileId);
+  const file = await getPublishedFile(fileId);
   if (!file) {
     return NextResponse.json({ error: "This file is not available." }, { status: 404 });
   }
@@ -23,11 +23,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ fil
     );
   }
 
-  run("INSERT INTO downloads (id, resource_id, file_id) VALUES (lower(hex(randomblob(16))), ?, ?)", [
+  await run("INSERT INTO downloads (id, resource_id, file_id) VALUES (lower(hex(randomblob(16))), ?, ?)", [
     file.resourceId,
     file.fileId,
   ]);
-  run("UPDATE resources SET download_count = download_count + 1 WHERE id = ?", [file.resourceId]);
+  await run("UPDATE resources SET download_count = download_count + 1 WHERE id = ?", [file.resourceId]);
 
   return new NextResponse(new Uint8Array(buffer), {
     headers: {

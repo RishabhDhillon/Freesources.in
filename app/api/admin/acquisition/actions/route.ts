@@ -133,8 +133,8 @@ export async function POST(request: Request) {
           subjectId: text(payload.subjectId) || undefined,
           limit: number(payload.limit) ?? 5,
         };
-        const runId = createRun({ mode: "gap", scope, userId });
-        auditAcquisition(userId, "acquisition.discovery.started", "discovery_run", runId, scope);
+        const runId = await createRun({ mode: "gap", scope, userId });
+        await auditAcquisition(userId, "acquisition.discovery.started", "discovery_run", runId, scope);
         if (form) return back(request, { ok: "Discovery queued. The worker will start it shortly.", run: runId });
         // JSON callers get a synchronous run so single requests are useful.
         await executeDiscoveryRun(runId, userId);
@@ -143,29 +143,29 @@ export async function POST(request: Request) {
 
       case "pause_discovery": {
         const runId = text(payload.runId);
-        setRunStatus(runId, "paused");
-        auditAcquisition(userId, "acquisition.discovery.paused", "discovery_run", runId, {});
+        await setRunStatus(runId, "paused");
+        await auditAcquisition(userId, "acquisition.discovery.paused", "discovery_run", runId, {});
         return respond("Discovery paused.");
       }
 
       case "resume_discovery": {
         const runId = text(payload.runId);
-        setRunStatus(runId, "queued");
-        auditAcquisition(userId, "acquisition.discovery.resumed", "discovery_run", runId, {});
+        await setRunStatus(runId, "queued");
+        await auditAcquisition(userId, "acquisition.discovery.resumed", "discovery_run", runId, {});
         return respond("Discovery resumed.");
       }
 
       case "cancel_discovery": {
         const runId = text(payload.runId);
-        setRunStatus(runId, "cancelled");
-        auditAcquisition(userId, "acquisition.discovery.cancelled", "discovery_run", runId, {});
+        await setRunStatus(runId, "cancelled");
+        await auditAcquisition(userId, "acquisition.discovery.cancelled", "discovery_run", runId, {});
         return respond("Discovery cancelled. Completed jobs are untouched.");
       }
 
       /* ----------------------------------------------------------- candidates */
       case "select_candidate": {
         const candidateId = text(payload.candidateId);
-        const candidate = one<{ id: string; url: string; run_id: string; status: string; job_id: string | null }>(
+        const candidate = await one<{ id: string; url: string; run_id: string; status: string; job_id: string | null }>(
           "SELECT id, url, run_id, status, job_id FROM discovered_candidates WHERE id = ?",
           [candidateId],
         );
@@ -175,7 +175,7 @@ export async function POST(request: Request) {
         let context: Record<string, unknown> | null = null;
         try {
           context = (JSON.parse(
-            one<{ reason: string | null }>("SELECT reason FROM discovered_candidates WHERE id = ?", [candidateId])?.reason ?? "{}",
+            (await one<{ reason: string | null }>("SELECT reason FROM discovered_candidates WHERE id = ?", [candidateId]))?.reason ?? "{}",
           ) as { context?: Record<string, unknown> }).context ?? null;
         } catch {
           context = null;
@@ -183,13 +183,13 @@ export async function POST(request: Request) {
         if (!context) {
           const subjectId = text(payload.subjectId);
           const subject = subjectId
-            ? one<{ id: string; name: string; code: string | null; semester: number }>(
+            ? await one<{ id: string; name: string; code: string | null; semester: number }>(
                 "SELECT id, name, code, semester FROM subjects WHERE id = ?",
                 [subjectId],
               )
             : undefined;
           if (!subject) return fail("Choose a subject for this candidate.", 422);
-          const enrolment = one<{ programme_slug: string; branch_slug: string | null; university_slug: string }>(
+          const enrolment = await one<{ programme_slug: string; branch_slug: string | null; university_slug: string }>(
             `SELECT p.slug AS programme_slug, b.slug AS branch_slug, u.slug AS university_slug
                FROM subjects s JOIN universities u ON u.id=s.university_id
                JOIN programmes p ON p.id=s.programme_id LEFT JOIN branches b ON b.id=s.branch_id
@@ -209,19 +209,19 @@ export async function POST(request: Request) {
           };
         }
 
-        const jobId = createJob({
+        const jobId = await createJob({
           candidateId,
           payload: { ...context, categorySlug: "syllabus", confidence: 1, sourceProvider: "manual-selection" },
         });
-        run("UPDATE discovered_candidates SET status='selected', job_id=? WHERE id = ?", [jobId, candidateId]);
-        auditAcquisition(userId, "acquisition.candidate.selected", "discovered_candidate", candidateId, { jobId });
+        await run("UPDATE discovered_candidates SET status='selected', job_id=? WHERE id = ?", [jobId, candidateId]);
+        await auditAcquisition(userId, "acquisition.candidate.selected", "discovered_candidate", candidateId, { jobId });
         return respond("Candidate selected and queued for processing.");
       }
 
       case "reject_candidate": {
         const candidateId = text(payload.candidateId);
-        run("UPDATE discovered_candidates SET status='rejected' WHERE id = ?", [candidateId]);
-        auditAcquisition(userId, "acquisition.candidate.rejected", "discovered_candidate", candidateId, {});
+        await run("UPDATE discovered_candidates SET status='rejected' WHERE id = ?", [candidateId]);
+        await auditAcquisition(userId, "acquisition.candidate.rejected", "discovered_candidate", candidateId, {});
         return respond("Candidate rejected.");
       }
 
@@ -229,7 +229,7 @@ export async function POST(request: Request) {
         const url = text(payload.url);
         const subjectId = text(payload.subjectId);
         if (!/^https?:\/\//i.test(url)) return fail("Enter a full http(s) URL.", 422);
-        const subject = one<{
+        const subject = await one<{
           id: string;
           name: string;
           code: string | null;
@@ -268,9 +268,9 @@ export async function POST(request: Request) {
         };
         const runId = text(payload.runId);
         if (runId) {
-          addManualCandidate({ runId, url, context, userId });
+          await addManualCandidate({ runId, url, context, userId });
         } else {
-          createManualRun(url, context, userId);
+          await createManualRun(url, context, userId);
         }
         return respond("URL queued for processing.");
       }
@@ -278,48 +278,48 @@ export async function POST(request: Request) {
       /* ----------------------------------------------------------------- jobs */
       case "approve_job": {
         const jobId = text(payload.jobId);
-        approveJob(jobId, userId, {
+        await approveJob(jobId, userId, {
           title: text(payload.title) || undefined,
           filename: text(payload.filename) || undefined,
           academicYear: text(payload.academicYear) || undefined,
           subjectCode: text(payload.subjectCode) || undefined,
           semester: number(payload.semester) ?? undefined,
         });
-        auditAcquisition(userId, "acquisition.document.approved", "ingestion_job", jobId, {});
+        await auditAcquisition(userId, "acquisition.document.approved", "ingestion_job", jobId, {});
         return respond("Approved. The worker is completing storage and publication.");
       }
 
       case "reject_job": {
         const jobId = text(payload.jobId);
-        rejectJob(jobId, userId, text(payload.reason) || "Rejected by an administrator.");
-        auditAcquisition(userId, "acquisition.document.rejected", "ingestion_job", jobId, {});
+        await rejectJob(jobId, userId, text(payload.reason) || "Rejected by an administrator.");
+        await auditAcquisition(userId, "acquisition.document.rejected", "ingestion_job", jobId, {});
         return respond("Document rejected.");
       }
 
       case "retry_job": {
         const jobId = text(payload.jobId);
-        retryJob(jobId, "Retried by an administrator.");
-        auditAcquisition(userId, "acquisition.job.retried", "ingestion_job", jobId, {});
+        await retryJob(jobId, "Retried by an administrator.");
+        await auditAcquisition(userId, "acquisition.job.retried", "ingestion_job", jobId, {});
         return respond("Job re-queued.");
       }
 
       case "cancel_job": {
         const jobId = text(payload.jobId);
-        cancelJob(jobId, "Cancelled by an administrator.");
-        auditAcquisition(userId, "acquisition.job.cancelled", "ingestion_job", jobId, {});
+        await cancelJob(jobId, "Cancelled by an administrator.");
+        await auditAcquisition(userId, "acquisition.job.cancelled", "ingestion_job", jobId, {});
         return respond("Job cancelled. Stored documents are untouched.");
       }
 
       case "unpublish_document": {
         const jobId = text(payload.jobId);
-        unpublishResource(jobId, userId);
-        auditAcquisition(userId, "acquisition.document.unpublished", "ingestion_job", jobId, {});
+        await unpublishResource(jobId, userId);
+        await auditAcquisition(userId, "acquisition.document.unpublished", "ingestion_job", jobId, {});
         return respond("Document unpublished.");
       }
 
       case "update_metadata": {
         const jobId = text(payload.jobId);
-        const job = getJobRecord(jobId);
+        const job = await getJobRecord(jobId);
         if (!job) return fail("Job not found.", 404);
         const patch: Record<string, unknown> = {};
         for (const key of ["title", "subjectName", "subjectCode", "academicYear", "filename", "branch", "programme"]) {
@@ -330,48 +330,48 @@ export async function POST(request: Request) {
         if (semester) patch.semester = semester;
         if (!Object.keys(patch).length) return fail("Nothing to update.", 422);
         const current = parsePayload(job);
-        updatePayload(jobId, { adminMetadata: { ...((current.adminMetadata as object) ?? {}), ...patch } });
-        recordEvent(jobId, job.stage, job.state, "Metadata edited by an administrator.", "info", patch);
-        auditAcquisition(userId, "acquisition.document.metadata", "ingestion_job", jobId, patch);
+        await updatePayload(jobId, { adminMetadata: { ...((current.adminMetadata as object) ?? {}), ...patch } });
+        await recordEvent(jobId, job.stage, job.state, "Metadata edited by an administrator.", "info", patch);
+        await auditAcquisition(userId, "acquisition.document.metadata", "ingestion_job", jobId, patch);
         return respond("Metadata saved.");
       }
 
       case "reprocess_document": {
         const jobId = text(payload.jobId);
-        const job = getJobRecord(jobId);
+        const job = await getJobRecord(jobId);
         if (!job) return fail("Job not found.", 404);
         if (!job.asset_id) return fail("This job has no stored document to reprocess.", 409);
-        run("DELETE FROM document_versions WHERE asset_id = ? AND kind='optimized'", [job.asset_id]);
-        run(
+        await run("DELETE FROM document_versions WHERE asset_id = ? AND kind='optimized'", [job.asset_id]);
+        await run(
           `UPDATE ingestion_jobs SET stage='optimization', state='queued', progress=60, next_run_at=datetime('now'),
               lease_owner=NULL, lease_expires_at=NULL, updated_at=datetime('now') WHERE id = ?`,
           [jobId],
         );
-        recordEvent(jobId, "optimization", "queued", "Reprocessing requested by an administrator.");
-        auditAcquisition(userId, "acquisition.document.reprocessed", "ingestion_job", jobId, {});
+        await recordEvent(jobId, "optimization", "queued", "Reprocessing requested by an administrator.");
+        await auditAcquisition(userId, "acquisition.document.reprocessed", "ingestion_job", jobId, {});
         return respond("Reprocessing queued.");
       }
 
       case "replace_document": {
         const jobId = text(payload.jobId);
         const url = text(payload.url);
-        const job = getJobRecord(jobId);
+        const job = await getJobRecord(jobId);
         if (!job) return fail("Job not found.", 404);
         if (!/^https?:\/\//i.test(url)) return fail("Enter a full http(s) source URL.", 422);
         const current = parsePayload(job);
-        updatePayload(jobId, {
+        await updatePayload(jobId, {
           sourceUrl: url,
           replacedAssetId: job.asset_id,
           adminMetadata: current.adminMetadata ?? {},
         });
-        run(
+        await run(
           `UPDATE ingestion_jobs SET stage='downloading', state='queued', progress=20, asset_id=NULL,
               document_version_id=NULL, next_run_at=datetime('now'), lease_owner=NULL, lease_expires_at=NULL,
               updated_at=datetime('now') WHERE id = ?`,
           [jobId],
         );
-        recordEvent(jobId, "downloading", "queued", `Replacement source queued: ${url}. Previous version is preserved.`);
-        auditAcquisition(userId, "acquisition.document.replaced", "ingestion_job", jobId, { url });
+        await recordEvent(jobId, "downloading", "queued", `Replacement source queued: ${url}. Previous version is preserved.`);
+        await auditAcquisition(userId, "acquisition.document.replaced", "ingestion_job", jobId, { url });
         return respond("Replacement queued; the previous version is preserved.");
       }
 
@@ -381,11 +381,11 @@ export async function POST(request: Request) {
         if (!/^https?:\/\//i.test(url)) return fail("Enter a full http(s) URL.", 422);
         const probe = await probeUrl(url, { robotsPolicy: "admin" });
         try {
-          recordSourceProbe(new URL(url).hostname.replace(/^www\./, ""), probe);
+          await recordSourceProbe(new URL(url).hostname.replace(/^www\./, ""), probe);
         } catch {
           // A malformed URL is already reported by the probe.
         }
-        auditAcquisition(userId, "acquisition.url.probed", "source_url", null, {
+        await auditAcquisition(userId, "acquisition.url.probed", "source_url", null, {
           url,
           canDownload: probe.canDownload,
           reason: probe.reason,
@@ -420,7 +420,7 @@ export async function POST(request: Request) {
           note: text(payload.note) || null,
           userId,
         });
-        auditAcquisition(userId, "acquisition.document.manual_upload", "ingestion_job", jobId, {
+        await auditAcquisition(userId, "acquisition.document.manual_upload", "ingestion_job", jobId, {
           filename: file.name,
           size: bytes.byteLength,
           sourceUrl: text(payload.sourceUrl) || null,
@@ -430,23 +430,23 @@ export async function POST(request: Request) {
 
       case "supply_password": {
         const jobId = text(payload.jobId);
-        supplyPdfPassword(jobId, text(payload.password));
-        auditAcquisition(userId, "acquisition.document.password_supplied", "ingestion_job", jobId, {});
+        await supplyPdfPassword(jobId, text(payload.password));
+        await auditAcquisition(userId, "acquisition.document.password_supplied", "ingestion_job", jobId, {});
         return respond("Password recorded for this document; validation will re-run.");
       }
 
       case "quarantine_job": {
         const jobId = text(payload.jobId);
-        quarantineJob(jobId, userId, text(payload.reason) || "Held for content review.");
-        auditAcquisition(userId, "acquisition.document.quarantined", "ingestion_job", jobId, {});
+        await quarantineJob(jobId, userId, text(payload.reason) || "Held for content review.");
+        await auditAcquisition(userId, "acquisition.document.quarantined", "ingestion_job", jobId, {});
         return respond("Document quarantined. It cannot be published until it is reviewed.");
       }
 
       case "move_to_review": {
         const jobIds = textList(payload.jobId).length ? textList(payload.jobId) : textList(payload.jobIds);
         if (!jobIds.length) return fail("Select at least one job.", 422);
-        for (const jobId of jobIds) moveToReview(jobId, userId, "Moved to review by an administrator.");
-        auditAcquisition(userId, "acquisition.document.moved_to_review", "ingestion_job", null, {
+        for (const jobId of jobIds) await moveToReview(jobId, userId, "Moved to review by an administrator.");
+        await auditAcquisition(userId, "acquisition.document.moved_to_review", "ingestion_job", null, {
           jobs: jobIds.length,
         });
         return respond(`${jobIds.length} document(s) moved to review.`);
@@ -455,8 +455,8 @@ export async function POST(request: Request) {
       case "retry_jobs": {
         const jobIds = [...textList(payload.jobId), ...textList(payload.jobIds)];
         if (!jobIds.length) return fail("Select at least one job to retry.", 422);
-        const result = retryJobs(jobIds);
-        auditAcquisition(userId, "acquisition.job.bulk_retried", "ingestion_job", null, result);
+        const result = await retryJobs(jobIds);
+        await auditAcquisition(userId, "acquisition.job.bulk_retried", "ingestion_job", null, result);
         return respond(
           `${result.retried} job(s) re-queued${result.skipped ? `, ${result.skipped} skipped` : ""}.`,
         );
@@ -478,7 +478,7 @@ export async function POST(request: Request) {
         if (target.kind === "folder") {
           return fail("That is a Drive folder. Open it and paste the link of the individual PDF.", 422);
         }
-        const subject = one<{
+        const subject = await one<{
           id: string;
           name: string;
           code: string | null;
@@ -502,7 +502,7 @@ export async function POST(request: Request) {
         const resolvedKind = (MANUAL_KINDS as readonly string[]).includes(requestedKind)
           ? (requestedKind as (typeof MANUAL_KINDS)[number])
           : "syllabus";
-        createManualRun(
+        await createManualRun(
           url,
           {
             universitySlug: subject.university_slug,
@@ -517,7 +517,7 @@ export async function POST(request: Request) {
           },
           userId,
         );
-        auditAcquisition(userId, "acquisition.drive.imported", "source_url", null, {
+        await auditAcquisition(userId, "acquisition.drive.imported", "source_url", null, {
           driveFileId: target.fileId,
         });
         return respond("Google Drive file queued. It is fetched through the Drive API and stops for review.");
@@ -532,31 +532,31 @@ export async function POST(request: Request) {
         const credibility = Math.min(Math.max(number(payload.credibility) ?? 0.5, 0), 1);
         if (!domain) return fail("Enter a source domain.", 422);
         if (sourceId) {
-          run(
+          await run(
             `UPDATE discovery_sources SET domain=?, label=?, kind=?, credibility=?, enabled=?, restrictions=? WHERE id=?`,
             [domain, label, kind, credibility, payload.enabled === "0" ? 0 : 1, text(payload.restrictions) || null, sourceId],
           );
-          auditAcquisition(userId, "acquisition.source.updated", "discovery_source", sourceId, { domain });
+          await auditAcquisition(userId, "acquisition.source.updated", "discovery_source", sourceId, { domain });
           return respond("Source updated.");
         }
-        const exists = one<{ id: string }>("SELECT id FROM discovery_sources WHERE domain = ?", [domain]);
+        const exists = await one<{ id: string }>("SELECT id FROM discovery_sources WHERE domain = ?", [domain]);
         if (exists) return fail("That domain is already registered.", 409);
         const newSourceId = id();
-        run(
+        await run(
           `INSERT INTO discovery_sources (id, domain, label, kind, credibility, enabled, restrictions)
            VALUES (?, ?, ?, ?, ?, 1, ?)`,
           [newSourceId, domain, label, kind, credibility, text(payload.restrictions) || null],
         );
-        auditAcquisition(userId, "acquisition.source.created", "discovery_source", newSourceId, { domain });
+        await auditAcquisition(userId, "acquisition.source.created", "discovery_source", newSourceId, { domain });
         return respond("Source added.");
       }
 
       case "toggle_source": {
         const sourceId = text(payload.sourceId);
-        const source = one<{ enabled: number }>("SELECT enabled FROM discovery_sources WHERE id = ?", [sourceId]);
+        const source = await one<{ enabled: number }>("SELECT enabled FROM discovery_sources WHERE id = ?", [sourceId]);
         if (!source) return fail("Source not found.", 404);
-        run("UPDATE discovery_sources SET enabled = ? WHERE id = ?", [source.enabled ? 0 : 1, sourceId]);
-        auditAcquisition(userId, "acquisition.source.toggled", "discovery_source", sourceId, { enabled: !source.enabled });
+        await run("UPDATE discovery_sources SET enabled = ? WHERE id = ?", [source.enabled ? 0 : 1, sourceId]);
+        await auditAcquisition(userId, "acquisition.source.toggled", "discovery_source", sourceId, { enabled: !source.enabled });
         return respond(source.enabled ? "Source disabled." : "Source enabled.");
       }
 
@@ -567,7 +567,7 @@ export async function POST(request: Request) {
         const slugBase = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70);
         const slug = `${slugBase}-${Math.random().toString(36).slice(2, 6)}`;
         const institutionId = id();
-        run(
+        await run(
           `INSERT INTO institutions (id, slug, name, kind, university_id, college_id, city, state, website, status, notes)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
@@ -584,7 +584,7 @@ export async function POST(request: Request) {
             text(payload.notes) || null,
           ],
         );
-        auditAcquisition(userId, "acquisition.institution.created", "institution", institutionId, { name });
+        await auditAcquisition(userId, "acquisition.institution.created", "institution", institutionId, { name });
         return respond("Institution added and marked for verification.");
       }
 
@@ -592,8 +592,8 @@ export async function POST(request: Request) {
         const institutionId = text(payload.institutionId);
         const status = text(payload.status);
         if (!["active", "archived", "needs_verification"].includes(status)) return fail("Unknown status.", 422);
-        run("UPDATE institutions SET status = ? WHERE id = ?", [status, institutionId]);
-        auditAcquisition(userId, "acquisition.institution.status", "institution", institutionId, { status });
+        await run("UPDATE institutions SET status = ? WHERE id = ?", [status, institutionId]);
+        await auditAcquisition(userId, "acquisition.institution.status", "institution", institutionId, { status });
         return respond("Institution updated.");
       }
 
@@ -605,19 +605,19 @@ export async function POST(request: Request) {
         if (!institutionId || !curriculumId) return fail("Choose an institution and a curriculum.", 422);
         const mappingId = id();
         const academicYear = text(payload.academicYear) || null;
-        const existingMapping = one<{ id: string }>(
+        const existingMapping = await one<{ id: string }>(
           `SELECT id FROM institution_curricula WHERE institution_id = ? AND curriculum_id = ?
              AND IFNULL(academic_year,'') = IFNULL(?,'')`,
           [institutionId, curriculumId, academicYear],
         );
         if (existingMapping) {
-          run(
+          await run(
             `UPDATE institution_curricula SET relation=?, verification_status='unverified',
                 evidence_url=?, evidence_note=?, verified_by=NULL, verified_at=NULL WHERE id=?`,
             [relation, text(payload.evidenceUrl) || null, text(payload.evidenceNote) || null, existingMapping.id],
           );
         } else {
-          run(
+          await run(
             `INSERT INTO institution_curricula (id, institution_id, curriculum_id, relation, verification_status,
                evidence_url, evidence_note, academic_year)
              VALUES (?, ?, ?, ?, 'unverified', ?, ?, ?)`,
@@ -632,7 +632,7 @@ export async function POST(request: Request) {
             ],
           );
         }
-        auditAcquisition(userId, "acquisition.mapping.saved", "institution_curriculum", mappingId, {
+        await auditAcquisition(userId, "acquisition.mapping.saved", "institution_curriculum", mappingId, {
           institutionId,
           curriculumId,
           relation,
@@ -642,7 +642,7 @@ export async function POST(request: Request) {
 
       case "verify_mapping": {
         const mappingId = text(payload.mappingId);
-        const mapping = one<{ evidence_url: string | null }>(
+        const mapping = await one<{ evidence_url: string | null }>(
           "SELECT evidence_url FROM institution_curricula WHERE id = ?",
           [mappingId],
         );
@@ -650,12 +650,12 @@ export async function POST(request: Request) {
         if (!text(payload.evidenceUrl) && !mapping.evidence_url) {
           return fail("Add an evidence URL before verifying this mapping.", 422);
         }
-        run(
+        await run(
           `UPDATE institution_curricula SET verification_status='verified', evidence_url=COALESCE(?, evidence_url),
               relation=COALESCE(NULLIF(?,''), relation), verified_by=?, verified_at=datetime('now') WHERE id=?`,
           [text(payload.evidenceUrl) || null, text(payload.relation), userId, mappingId],
         );
-        auditAcquisition(userId, "acquisition.mapping.verified", "institution_curriculum", mappingId, {});
+        await auditAcquisition(userId, "acquisition.mapping.verified", "institution_curriculum", mappingId, {});
         return respond("Mapping verified.");
       }
 
@@ -669,13 +669,13 @@ export async function POST(request: Request) {
         }
         const curriculumId = id();
         const branchId = text(payload.branchId) || null;
-        const existingCurriculum = one<{ id: string }>(
+        const existingCurriculum = await one<{ id: string }>(
           `SELECT id FROM curricula WHERE university_id=? AND programme_id=? AND IFNULL(branch_id,'')=IFNULL(?,'')
              AND scheme_label = ? COLLATE NOCASE`,
           [universityId, programmeId, branchId, schemeLabel],
         );
         if (!existingCurriculum) {
-          run(
+          await run(
             `INSERT INTO curricula (id, university_id, programme_id, branch_id, scheme_label, scheme_year, effective_from, effective_to)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [
@@ -690,12 +690,12 @@ export async function POST(request: Request) {
             ],
           );
         }
-        const saved = one<{ id: string }>(
+        const saved = await one<{ id: string }>(
           `SELECT id FROM curricula WHERE university_id=? AND programme_id=? AND IFNULL(branch_id,'')=IFNULL(?,'')
              AND scheme_label = ? COLLATE NOCASE`,
           [universityId, programmeId, text(payload.branchId) || null, schemeLabel],
         );
-        auditAcquisition(userId, "acquisition.curriculum.saved", "curriculum", saved?.id ?? curriculumId, { schemeLabel });
+        await auditAcquisition(userId, "acquisition.curriculum.saved", "curriculum", saved?.id ?? curriculumId, { schemeLabel });
         return respond("Canonical curriculum ready.");
       }
 
@@ -704,13 +704,13 @@ export async function POST(request: Request) {
         const subjectId = text(payload.subjectId);
         const semester = number(payload.semester);
         if (!curriculumId || !subjectId || !semester) return fail("Curriculum, subject and semester are required.", 422);
-        run(
+        await run(
           `INSERT INTO curriculum_subjects (id, curriculum_id, subject_id, semester, sequence, is_elective)
            VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT(curriculum_id, subject_id, semester) DO UPDATE SET sequence=excluded.sequence, is_elective=excluded.is_elective`,
           [id(), curriculumId, subjectId, semester, number(payload.sequence) ?? 0, payload.isElective === "1" ? 1 : 0],
         );
-        auditAcquisition(userId, "acquisition.curriculum.subject", "curriculum", curriculumId, { subjectId, semester });
+        await auditAcquisition(userId, "acquisition.curriculum.subject", "curriculum", curriculumId, { subjectId, semester });
         return respond("Subject attached to the canonical curriculum.");
       }
 
@@ -719,7 +719,7 @@ export async function POST(request: Request) {
         const versionLabel = text(payload.versionLabel);
         if (!curriculumId || !versionLabel) return fail("Curriculum and version label are required.", 422);
         const versionId = id();
-        run(
+        await run(
           `INSERT INTO syllabus_versions (id, curriculum_id, subject_id, version_label, academic_year, regulation,
              status, confidence, verified_by, verified_at)
            VALUES (?, ?, ?, ?, ?, ?, 'verified', ?, ?, datetime('now'))`,
@@ -736,13 +736,13 @@ export async function POST(request: Request) {
         );
         const units = parseUnits(text(payload.unitsText));
         for (const unit of units) {
-          run(
+          await run(
             `INSERT INTO syllabus_units (id, syllabus_version_id, subject_id, unit_no, title, topics, page_ref)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
             [id(), versionId, text(payload.subjectId) || null, unit.unitNo, unit.title, unit.topics, null],
           );
         }
-        auditAcquisition(userId, "acquisition.syllabus.version", "syllabus_version", versionId, { versionLabel, units: units.length });
+        await auditAcquisition(userId, "acquisition.syllabus.version", "syllabus_version", versionId, { versionLabel, units: units.length });
         return respond(`Syllabus version saved${units.length ? ` with ${units.length} units` : ""}.`);
       }
 
@@ -765,49 +765,49 @@ export async function POST(request: Request) {
           if (key === "compression_profile" && !isProfile(value)) return fail("Unknown compression profile.", 422);
           saved[key] = value;
         }
-        for (const [key, value] of Object.entries(saved)) setSetting(key, value);
-        auditAcquisition(userId, "acquisition.settings.updated", "acquisition_settings", null, saved);
+        for (const [key, value] of Object.entries(saved)) await setSetting(key, value);
+        await auditAcquisition(userId, "acquisition.settings.updated", "acquisition_settings", null, saved);
         return respond("Settings saved.");
       }
 
       case "delete_asset_cache": {
         const assetId = text(payload.assetId);
-        const versions = all<{ storage_key: string }>("SELECT storage_key FROM document_versions WHERE asset_id = ?", [assetId]);
+        const versions = await all<{ storage_key: string }>("SELECT storage_key FROM document_versions WHERE asset_id = ?", [assetId]);
         for (const version of versions) await storage().delete(version.storage_key);
-        run("DELETE FROM document_assets WHERE id = ?", [assetId]);
-        auditAcquisition(userId, "acquisition.asset.deleted", "document_asset", assetId, { objects: versions.length });
+        await run("DELETE FROM document_assets WHERE id = ?", [assetId]);
+        await auditAcquisition(userId, "acquisition.asset.deleted", "document_asset", assetId, { objects: versions.length });
         return respond("Asset and its stored objects deleted.");
       }
 
       /* ------------------------------------------------ source research flow */
       case "approve_source": {
         const id = text(payload.sourceId);
-        const decision = decideRecommendation(id, "approved", userId);
+        const decision = await decideRecommendation(id, "approved", userId);
         if (!decision.ok) return fail(decision.error ?? "Could not approve that source.", 422);
-        for (const domain of decision.domains ?? []) ensureDiscoverySource(domain, userId);
-        auditAcquisition(userId, "acquisition.source.approved", "source_recommendation", id, { domains: decision.domains });
+        for (const domain of decision.domains ?? []) await ensureDiscoverySource(domain, userId);
+        await auditAcquisition(userId, "acquisition.source.approved", "source_recommendation", id, { domains: decision.domains });
         return respond("Source approved. It is now monitored and may be collected from.");
       }
 
       case "reject_source": {
         const id = text(payload.sourceId);
-        const decision = decideRecommendation(id, "rejected", userId);
+        const decision = await decideRecommendation(id, "rejected", userId);
         if (!decision.ok) return fail(decision.error ?? "Could not reject that source.", 422);
-        auditAcquisition(userId, "acquisition.source.rejected", "source_recommendation", id, {});
+        await auditAcquisition(userId, "acquisition.source.rejected", "source_recommendation", id, {});
         return respond("Source rejected. Nothing will be collected from it.");
       }
 
       case "approve_all_sources": {
-        const pending = listRecommendations("pending");
+        const pending = await listRecommendations("pending");
         let approved = 0;
         for (const row of pending) {
           if (row.duplicate_of) continue;
-          const decision = decideRecommendation(row.id, "approved", userId);
+          const decision = await decideRecommendation(row.id, "approved", userId);
           if (!decision.ok) continue;
-          for (const domain of decision.domains ?? []) ensureDiscoverySource(domain, userId);
+          for (const domain of decision.domains ?? []) await ensureDiscoverySource(domain, userId);
           approved += 1;
         }
-        auditAcquisition(userId, "acquisition.source.approved_all", "source_recommendation", null, { approved });
+        await auditAcquisition(userId, "acquisition.source.approved_all", "source_recommendation", null, { approved });
         return respond(`${approved} source(s) approved${pending.length - approved ? `, ${pending.length - approved} skipped as duplicates` : ""}.`);
       }
 
@@ -819,7 +819,7 @@ export async function POST(request: Request) {
           .map((value) => value.trim())
           .filter(Boolean)
           .slice(0, 6);
-        const approvedSources = listRecommendations("approved");
+        const approvedSources = await listRecommendations("approved");
         const explicitDomains = text(payload.sourceDomains)
           .split(",")
           .map((value) => value.trim().toLowerCase())
@@ -837,8 +837,8 @@ export async function POST(request: Request) {
           // one run; discovery still records every candidate it saw.
           limit: Math.min(Math.max(number(payload.limit) ?? 10, 1), 30),
         };
-        const runId = createRun({ mode: "source", scope, userId });
-        auditAcquisition(userId, "acquisition.collection.started", "discovery_run", runId, scope);
+        const runId = await createRun({ mode: "source", scope, userId });
+        await auditAcquisition(userId, "acquisition.collection.started", "discovery_run", runId, scope);
         if (form) return back(request, { ok: "Collection queued. Documents will stop in the review queue.", run: runId });
         return ok({ ok: true, runId, scope });
       }
@@ -846,9 +846,9 @@ export async function POST(request: Request) {
       case "run_research": {
         const command = text(payload.command);
         if (command.length < 3) return fail("Describe what to research.", 422);
-        const parsedCommand = parseCommand(command);
+        const parsedCommand = await parseCommand(command);
         const subject = parsedCommand.subjectId
-          ? one<{ id: string; name: string; semester: number }>("SELECT id, name, semester FROM subjects WHERE id = ?", [parsedCommand.subjectId])
+          ? await one<{ id: string; name: string; semester: number }>("SELECT id, name, semester FROM subjects WHERE id = ?", [parsedCommand.subjectId])
           : undefined;
         const outcome = await researchSources({
           command,
@@ -861,7 +861,7 @@ export async function POST(request: Request) {
           limit: number(payload.limit) ?? 6,
           userId,
         });
-        auditAcquisition(userId, "acquisition.research.completed", "research_run", outcome.runId, { status: outcome.status });
+        await auditAcquisition(userId, "acquisition.research.completed", "research_run", outcome.runId, { status: outcome.status });
         if (form) {
           if (outcome.status === "completed") {
             return back(request, { ok: `${outcome.recommendations.length} source(s) recommended. Review them below.` });

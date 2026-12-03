@@ -392,23 +392,23 @@ export function getEntityConfig(slug: string): EntityConfig | undefined {
 
 /* ---------------------------------------------------------------- options */
 
-export function getAdminOptions(): AdminOptions {
+export async function getAdminOptions(): Promise<AdminOptions> {
   return {
-    universities: all<{ value: string; label: string }>(
+    universities: await all<{ value: string; label: string }>(
       `SELECT id AS value, name || ' (' || short_name || ')' AS label FROM universities ORDER BY name`,
     ),
-    programmes: all<{ value: string; label: string }>(
+    programmes: await all<{ value: string; label: string }>(
       `SELECT id AS value, name || ' (' || short_name || ')' AS label FROM programmes ORDER BY name`,
     ),
-    branches: all<{ value: string; label: string }>(
+    branches: await all<{ value: string; label: string }>(
       `SELECT b.id AS value, b.name || ' — ' || u.short_name || ' · ' || p.short_name AS label
          FROM branches b JOIN universities u ON u.id=b.university_id JOIN programmes p ON p.id=b.programme_id
         ORDER BY u.short_name, p.short_name, b.name`,
     ),
-    categories: all<{ value: string; label: string }>(
+    categories: await all<{ value: string; label: string }>(
       `SELECT id AS value, name || ' (' || group_slug || ')' AS label FROM categories ORDER BY group_slug, sort_order, name`,
     ),
-    colleges: all<{ value: string; label: string }>(
+    colleges: await all<{ value: string; label: string }>(
       `SELECT c.id AS value, c.name || ' — ' || u.short_name AS label
          FROM colleges c JOIN universities u ON u.id=c.university_id ORDER BY c.name`,
     ),
@@ -424,11 +424,11 @@ export function resolveFields(config: EntityConfig, options: AdminOptions): Admi
 
 /* ------------------------------------------------------------- list/rows */
 
-export function listEntityRows(config: EntityConfig, query = ""): Record<string, unknown>[] {
+export async function listEntityRows(config: EntityConfig, query = ""): Promise<Record<string, unknown>[]> {
   const q = query.trim();
-  if (!q) return all(config.listSql);
+  if (!q) return await all(config.listSql);
   const columns = config.searchColumns ?? [];
-  if (columns.length === 0) return all(config.listSql);
+  if (columns.length === 0) return await all(config.listSql);
   const where = columns.map((column) => `${column} LIKE ?`).join(" OR ");
   const params = columns.map(() => `%${q}%`);
   const sql = config.listSql.includes(" WHERE ")
@@ -436,11 +436,11 @@ export function listEntityRows(config: EntityConfig, query = ""): Record<string,
     : `${config.listSql.replace(/\s+ORDER BY[\s\S]*$/i, "")} WHERE (${where}) ${
         /ORDER BY[\s\S]*$/i.exec(config.listSql)?.[0] ?? ""
       }`;
-  return all(sql, params);
+  return await all(sql, params);
 }
 
-export function getEntityRow(config: EntityConfig, id: string): Record<string, unknown> | undefined {
-  return one(`SELECT * FROM ${config.table} WHERE id = ?`, [id]);
+export async function getEntityRow(config: EntityConfig, id: string): Promise<Record<string, unknown> | undefined> {
+  return await one(`SELECT * FROM ${config.table} WHERE id = ?`, [id]);
 }
 
 export function slugify(input: string): string {
@@ -454,12 +454,12 @@ export function slugify(input: string): string {
     .slice(0, 80);
 }
 
-export function uniqueSlug(table: string, base: string, excludeId?: string): string {
+export async function uniqueSlug(table: string, base: string, excludeId?: string): Promise<string> {
   let slug = slugify(base) || "item";
   let candidate = slug;
   let n = 2;
   while (
-    one<{ id: string }>(`SELECT id FROM ${table} WHERE slug = ? ${excludeId ? "AND id != ?" : ""}`, [
+    await one<{ id: string }>(`SELECT id FROM ${table} WHERE slug = ? ${excludeId ? "AND id != ?" : ""}`, [
       candidate,
       ...(excludeId ? [excludeId] : []),
     ])
@@ -493,7 +493,7 @@ export type AdminResourceRow = {
   fileCount: number;
 };
 
-export function listAdminResources(query = "", status = ""): AdminResourceRow[] {
+export async function listAdminResources(query = "", status = ""): Promise<AdminResourceRow[]> {
   const clauses: string[] = [];
   const params: unknown[] = [];
   if (query.trim()) {
@@ -506,7 +506,7 @@ export function listAdminResources(query = "", status = ""): AdminResourceRow[] 
     params.push(status);
   }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-  return all<AdminResourceRow>(
+  return await all<AdminResourceRow>(
     `SELECT r.id, r.slug, r.title, r.status, r.is_sample AS isSample, r.featured,
             r.semester, r.session, r.download_count AS downloadCount, r.created_at AS createdAt,
             s.name AS subjectName, s.code AS subjectCode,
@@ -538,13 +538,13 @@ export type SubjectOption = {
   code: string | null;
 };
 
-export function getResourceFormOptions(): {
+export async function getResourceFormOptions(): Promise<{
   subjects: SubjectOption[];
   categories: FieldOption[];
   sessions: string[];
-} {
+}> {
   return {
-    subjects: all<SubjectOption>(
+    subjects: await all<SubjectOption>(
       `SELECT s.id AS value,
               s.name || COALESCE(' (' || s.code || ')', '') || ' — ' || u.short_name || ' · ' ||
               p.short_name || ' · Sem ' || s.semester ||
@@ -557,22 +557,22 @@ export function getResourceFormOptions(): {
          LEFT JOIN branches b ON b.id=s.branch_id
         ORDER BY u.short_name, p.short_name, s.semester, s.name`,
     ),
-    categories: all<FieldOption>(
+    categories: await all<FieldOption>(
       `SELECT id AS value, name || ' (' || group_slug || ')' AS label FROM categories ORDER BY group_slug, sort_order`,
     ),
     sessions: ["2026-27", "2025-26", "2024-25", "2023-24", "2022-23", "2021-22"],
   };
 }
 
-export function getAdminResource(id: string):
-  | {
+export async function getAdminResource(id: string):
+  Promise<| {
       resource: Record<string, unknown>;
       files: { id: string; originalName: string; sizeBytes: number; isPrimary: number; createdAt: string }[];
     }
-  | undefined {
-  const resource = one<Record<string, unknown>>(`SELECT * FROM resources WHERE id = ?`, [id]);
+  | undefined> {
+  const resource = await one<Record<string, unknown>>(`SELECT * FROM resources WHERE id = ?`, [id]);
   if (!resource) return undefined;
-  const files = all<{ id: string; originalName: string; sizeBytes: number; isPrimary: number; createdAt: string }>(
+  const files = await all<{ id: string; originalName: string; sizeBytes: number; isPrimary: number; createdAt: string }>(
     `SELECT id, original_name AS originalName, size_bytes AS sizeBytes, is_primary AS isPrimary, created_at AS createdAt
        FROM resource_files WHERE resource_id = ? ORDER BY is_primary DESC, created_at`,
     [id],
@@ -603,9 +603,9 @@ export type ContributionRow = {
   resourceSlug: string | null;
 };
 
-export function listContributions(status = ""): ContributionRow[] {
+export async function listContributions(status = ""): Promise<ContributionRow[]> {
   const where = status === "pending" || status === "approved" || status === "rejected" ? "WHERE c.status = ?" : "";
-  return all<ContributionRow>(
+  return await all<ContributionRow>(
     `SELECT c.id, c.public_id AS publicId, c.title, c.status, c.subject_name AS subjectName,
             c.subject_code AS subjectCode, c.semester, c.session, c.contributor_name AS contributorName,
             c.email, c.file_name AS fileName, c.file_size AS fileSize, c.created_at AS createdAt,
@@ -623,8 +623,8 @@ export function listContributions(status = ""): ContributionRow[] {
   );
 }
 
-export function getContribution(id: string) {
-  return one<Record<string, unknown> & { file_path: string; status: string; resource_slug: string | null }>(
+export async function getContribution(id: string) {
+  return await one<Record<string, unknown> & { file_path: string; status: string; resource_slug: string | null }>(
     `SELECT c.*, u.name AS university_name, u.short_name AS university_short,
             p.name AS programme_name, b.name AS branch_name, cat.name AS category_name,
             cat.id AS category_id, col.name AS college_name, r.slug AS resource_slug
@@ -657,8 +657,8 @@ export type AdminRequestRow = {
   programmeShort: string;
 };
 
-export function getAdminRequest(id: string) {
-  return one<AdminRequestRow & { universityName: string; programmeName: string; branchName: string | null; categoryName: string | null }>(
+export async function getAdminRequest(id: string) {
+  return await one<AdminRequestRow & { universityName: string; programmeName: string; branchName: string | null; categoryName: string | null }>(
     `SELECT rq.id, rq.public_id AS publicId, rq.subject_name AS subjectName, rq.subject_code AS subjectCode,
             rq.semester, rq.email, rq.details, rq.status, rq.admin_notes AS adminNotes, rq.created_at AS createdAt,
             u.short_name AS universityShort, u.name AS universityName,
@@ -674,9 +674,9 @@ export function getAdminRequest(id: string) {
   );
 }
 
-export function listAdminRequests(status = ""): AdminRequestRow[] {
+export async function listAdminRequests(status = ""): Promise<AdminRequestRow[]> {
   const where = status ? "WHERE rq.status = ?" : "";
-  return all<AdminRequestRow>(
+  return await all<AdminRequestRow>(
     `SELECT rq.id, rq.public_id AS publicId, rq.subject_name AS subjectName, rq.subject_code AS subjectCode,
             rq.semester, rq.email, rq.details, rq.status, rq.admin_notes AS adminNotes, rq.created_at AS createdAt,
             u.short_name AS universityShort, p.short_name AS programmeShort
@@ -703,8 +703,8 @@ export type AdminTicketRow = {
   createdAt: string;
 };
 
-export function getAdminTicket(id: string) {
-  return one<AdminTicketRow & { resourceTitle: string | null; resourceSlug: string | null }>(
+export async function getAdminTicket(id: string) {
+  return await one<AdminTicketRow & { resourceTitle: string | null; resourceSlug: string | null }>(
     `SELECT t.id, t.public_id AS publicId, t.name, t.email, t.category, t.subject, t.message,
             t.status, t.admin_reply AS adminReply, t.resource_id AS resourceId, t.created_at AS createdAt,
             r.title AS resourceTitle, r.slug AS resourceSlug
@@ -714,9 +714,9 @@ export function getAdminTicket(id: string) {
   );
 }
 
-export function listAdminTickets(status = ""): AdminTicketRow[] {
+export async function listAdminTickets(status = ""): Promise<AdminTicketRow[]> {
   const where = status ? "WHERE t.status = ?" : "";
-  return all<AdminTicketRow>(
+  return await all<AdminTicketRow>(
     `SELECT t.id, t.public_id AS publicId, t.name, t.email, t.category, t.subject, t.message,
             t.status, t.admin_reply AS adminReply, t.resource_id AS resourceId, t.created_at AS createdAt
        FROM tickets t ${where}
@@ -727,28 +727,28 @@ export function listAdminTickets(status = ""): AdminTicketRow[] {
 
 /* ------------------------------------------------------------------ stats */
 
-export function getAdminStats() {
-  const count = (table: string, where = "") =>
-    one<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table} ${where}`)?.n ?? 0;
+export async function getAdminStats() {
+  const count = async (table: string, where = "") =>
+    (await one<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table} ${where}`))?.n ?? 0;
   return {
-    universities: count("universities"),
-    colleges: count("colleges"),
-    programmes: count("programmes"),
-    subjects: count("subjects"),
-    resources: count("resources"),
-    published: count("resources", "WHERE status='published'"),
-    drafts: count("resources", "WHERE status='draft'"),
-    downloads: count("downloads"),
-    users: count("users"),
-    pendingContributions: count("contributions", "WHERE status='pending'"),
-    pendingRequests: count("requests", "WHERE status='new'"),
-    openTickets: count("tickets", "WHERE status IN ('open','in_progress')"),
-    searches: count("search_queries"),
+    universities: await count("universities"),
+    colleges: await count("colleges"),
+    programmes: await count("programmes"),
+    subjects: await count("subjects"),
+    resources: await count("resources"),
+    published: await count("resources", "WHERE status='published'"),
+    drafts: await count("resources", "WHERE status='draft'"),
+    downloads: await count("downloads"),
+    users: await count("users"),
+    pendingContributions: await count("contributions", "WHERE status='pending'"),
+    pendingRequests: await count("requests", "WHERE status='new'"),
+    openTickets: await count("tickets", "WHERE status IN ('open','in_progress')"),
+    searches: await count("search_queries"),
   };
 }
 
-export function getRecentDownloads(limit = 8) {
-  return all<{ title: string; shortName: string; downloadCount: number; slug: string }>(
+export async function getRecentDownloads(limit = 8) {
+  return await all<{ title: string; shortName: string; downloadCount: number; slug: string }>(
     `SELECT r.title, u.short_name AS shortName, r.download_count AS downloadCount, r.slug
        FROM resources r JOIN universities u ON u.id=r.university_id
       WHERE r.download_count > 0 ORDER BY r.download_count DESC LIMIT ?`,
@@ -756,31 +756,31 @@ export function getRecentDownloads(limit = 8) {
   );
 }
 
-export function getRecentSearches(limit = 10) {
-  return all<{ query: string; resultCount: number; createdAt: string }>(
+export async function getRecentSearches(limit = 10) {
+  return await all<{ query: string; resultCount: number; createdAt: string }>(
     `SELECT query, result_count AS resultCount, created_at AS createdAt
        FROM search_queries ORDER BY created_at DESC LIMIT ?`,
     [limit],
   );
 }
 
-export function getTopSearches(limit = 10) {
-  return all<{ query: string; hits: number; results: number }>(
+export async function getTopSearches(limit = 10) {
+  return await all<{ query: string; hits: number; results: number }>(
     `SELECT query, COUNT(*) AS hits, MAX(result_count) AS results
        FROM search_queries GROUP BY lower(query) ORDER BY hits DESC LIMIT ?`,
     [limit],
   );
 }
 
-export function getDownloadSeries() {
-  return all<{ day: string; n: number }>(
+export async function getDownloadSeries() {
+  return await all<{ day: string; n: number }>(
     `SELECT substr(created_at,1,10) AS day, COUNT(*) AS n
        FROM downloads GROUP BY day ORDER BY day DESC LIMIT 14`,
   );
 }
 
-export function getAuditLog(limit = 20) {
-  return all<{ action: string; entity: string; entityId: string | null; detail: string | null; createdAt: string; email: string | null }>(
+export async function getAuditLog(limit = 20) {
+  return await all<{ action: string; entity: string; entityId: string | null; detail: string | null; createdAt: string; email: string | null }>(
     `SELECT a.action, a.entity, a.entity_id AS entityId, a.detail, a.created_at AS createdAt, u.email
        FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
       ORDER BY a.created_at DESC LIMIT ?`,
@@ -788,8 +788,8 @@ export function getAuditLog(limit = 20) {
   );
 }
 
-export function recordAudit(userId: string | null, action: string, entity: string, entityId: string | null, detail?: string) {
-  run(
+export async function recordAudit(userId: string | null, action: string, entity: string, entityId: string | null, detail?: string) {
+  await run(
     `INSERT INTO audit_log (id, user_id, action, entity, entity_id, detail)
      VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?)`,
     [userId, action, entity, entityId, detail ?? null],

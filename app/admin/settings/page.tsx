@@ -3,20 +3,20 @@ import Link from "next/link";
 import SettingsForm from "@/components/admin/settings-form";
 import { getSiteSetting } from "@/lib/queries";
 
-export default function AdminSettingsPage() {
+export default async function AdminSettingsPage() {
   const fields = [
     {
       key: "home_headline",
       label: "Homepage headline",
       help: "The large heading at the top of the homepage.",
-      value: getSiteSetting("home_headline", "FreeResources.in"),
+      value: await getSiteSetting("home_headline", "FreeResources.in"),
       max: 120,
     },
     {
       key: "home_subhead",
       label: "Homepage subheading",
       help: "One or two sentences under the headline.",
-      value: getSiteSetting(
+      value: await getSiteSetting(
         "home_subhead",
         "Find previous year papers, notes, syllabus and practical files for your university, course and semester.",
       ),

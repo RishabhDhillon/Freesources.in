@@ -9,7 +9,7 @@ import { getUniversity } from "@/lib/queries";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const data = getUniversity(slug);
+  const data = await getUniversity(slug);
   if (!data) return { title: "University not found" };
   return {
     title: `${data.university.shortName} previous year papers, notes and syllabus`,
@@ -29,7 +29,7 @@ export default async function UniversityPage({
 }) {
   const { slug } = await params;
   const query = await searchParams;
-  const data = getUniversity(slug);
+  const data = await getUniversity(slug);
   if (!data) notFound();
 
   const { university, programmes, branches, subjects, stats } = data;

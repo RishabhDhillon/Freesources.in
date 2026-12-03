@@ -31,7 +31,7 @@ function emptyToNull(value: unknown): string | null {
  * Validates and persists one admin-managed row using only the fields declared
  * for that entity. Unknown keys from the client are ignored.
  */
-export function saveEntity(entitySlug: string, input: Record<string, unknown>, id?: string): SaveResult {
+export async function saveEntity(entitySlug: string, input: Record<string, unknown>, id?: string): Promise<SaveResult> {
   const config = getEntityConfig(entitySlug);
   if (!config) return { ok: false, status: 404, message: "Unknown entity." };
 
@@ -90,7 +90,7 @@ export function saveEntity(entitySlug: string, input: Record<string, unknown>, i
       continue;
     }
     if (FK_TABLES[field.name]) {
-      const exists = one<{ id: string }>(`SELECT id FROM ${FK_TABLES[field.name]} WHERE id = ?`, [text]);
+      const exists = await one<{ id: string }>(`SELECT id FROM ${FK_TABLES[field.name]} WHERE id = ?`, [text]);
       if (!exists) {
         errors[field.name] = "Choose a valid record.";
         continue;
@@ -104,7 +104,7 @@ export function saveEntity(entitySlug: string, input: Record<string, unknown>, i
     const explicit = emptyToNull(input.slug);
     const source = emptyToNull(config.slugSource ? input[config.slugSource] : null) ?? "item";
     if (!explicit && !slugify(source)) errors.slug = "Add a name to generate a slug.";
-    else values.slug = uniqueSlug(config.table, explicit ?? source, id);
+    else values.slug = await uniqueSlug(config.table, explicit ?? source, id);
   }
 
   if (Object.keys(errors).length > 0) {
@@ -113,16 +113,16 @@ export function saveEntity(entitySlug: string, input: Record<string, unknown>, i
 
   try {
     if (id) {
-      const exists = one<{ id: string }>(`SELECT id FROM ${config.table} WHERE id = ?`, [id]);
+      const exists = await one<{ id: string }>(`SELECT id FROM ${config.table} WHERE id = ?`, [id]);
       if (!exists) return { ok: false, status: 404, message: "Record not found." };
       const assignments = Object.keys(values).map((key) => `${key} = ?`).join(", ");
-      run(`UPDATE ${config.table} SET ${assignments} WHERE id = ?`, [...Object.values(values), id]);
+      await run(`UPDATE ${config.table} SET ${assignments} WHERE id = ?`, [...Object.values(values), id]);
       return { ok: true, id };
     }
 
     const newId = crypto.randomUUID().replace(/-/g, "").toLowerCase();
     const columns = Object.keys(values);
-    run(
+    await run(
       `INSERT INTO ${config.table} (id${columns.length ? `, ${columns.join(", ")}` : ""})
        VALUES (?${columns.map(() => ", ?").join("")})`,
       [newId, ...Object.values(values)],
@@ -146,13 +146,13 @@ export function saveEntity(entitySlug: string, input: Record<string, unknown>, i
   }
 }
 
-export function deleteEntity(entitySlug: string, id: string): SaveResult {
+export async function deleteEntity(entitySlug: string, id: string): Promise<SaveResult> {
   const config = getEntityConfig(entitySlug);
   if (!config) return { ok: false, status: 404, message: "Unknown entity." };
-  const exists = one<{ id: string }>(`SELECT id FROM ${config.table} WHERE id = ?`, [id]);
+  const exists = await one<{ id: string }>(`SELECT id FROM ${config.table} WHERE id = ?`, [id]);
   if (!exists) return { ok: false, status: 404, message: "Record not found." };
   try {
-    run(`DELETE FROM ${config.table} WHERE id = ?`, [id]);
+    await run(`DELETE FROM ${config.table} WHERE id = ?`, [id]);
     return { ok: true, id };
   } catch {
     return {

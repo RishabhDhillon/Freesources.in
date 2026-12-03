@@ -10,7 +10,7 @@ export default async function NewEntityPage({ params }: { params: Promise<{ enti
   const config = getEntityConfig(entity);
   if (!config) notFound();
 
-  const fields = resolveFields(config, getAdminOptions());
+  const fields = resolveFields(config, await getAdminOptions());
 
   return (
     <div className="space-y-4">

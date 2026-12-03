@@ -10,10 +10,10 @@ export default async function EditEntityPage({ params }: { params: Promise<{ ent
   const { entity, id } = await params;
   const config = getEntityConfig(entity);
   if (!config) notFound();
-  const row = getEntityRow(config, id);
+  const row = await getEntityRow(config, id);
   if (!row) notFound();
 
-  const fields = resolveFields(config, getAdminOptions());
+  const fields = resolveFields(config, await getAdminOptions());
   const publicHref =
     entity === "universities"
       ? `/universities/${row.slug}`

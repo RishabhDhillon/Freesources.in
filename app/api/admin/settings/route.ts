@@ -34,13 +34,13 @@ export async function PATCH(request: Request) {
   }
 
   for (const [key, value] of updates) {
-    run(
+    await run(
       `INSERT INTO site_settings (key, value) VALUES (?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       [key, value],
     );
   }
 
-  recordAudit(auth.user.id, "update", "site_settings", null, updates.map(([key]) => key).join(","));
+  await recordAudit(auth.user.id, "update", "site_settings", null, updates.map(([key]) => key).join(","));
   return ok({ message: "Settings saved." });
 }

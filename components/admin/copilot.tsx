@@ -15,7 +15,7 @@ const SUGGESTIONS = [
 ];
 
 /** Floating operations copilot. Streams replies; mutations require confirmation. */
-export default function AdminCopilot() {
+export default async function AdminCopilot() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [configured, setConfigured] = useState<boolean | null>(null);
@@ -204,7 +204,7 @@ export default function AdminCopilot() {
                   <button
                     key={suggestion}
                     type="button"
-                    onClick={() => void send(suggestion)}
+                    onClick={async () => void await send(suggestion)}
                     className="block w-full rounded-lg border border-line px-2.5 py-1.5 text-left text-[0.7rem] hover:border-primary/50 hover:bg-paper"
                   >
                     {suggestion}
@@ -236,7 +236,7 @@ export default function AdminCopilot() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void confirmAction(action)}
+                  onClick={async () => void await confirmAction(action)}
                   className="btn btn-primary btn-sm mt-1.5"
                 >
                   <Check size={12} /> Confirm and run
@@ -249,9 +249,9 @@ export default function AdminCopilot() {
           </div>
 
           <form
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault();
-              void send(input);
+              void await send(input);
             }}
             className="flex items-center gap-1.5 border-t border-line p-2"
           >

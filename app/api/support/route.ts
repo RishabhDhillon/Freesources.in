@@ -44,12 +44,12 @@ export async function POST(request: Request) {
 
   let resourceId: string | null = null;
   if (input.resourceId) {
-    const resource = one<{ id: string }>("SELECT id FROM resources WHERE id = ?", [input.resourceId]);
+    const resource = await one<{ id: string }>("SELECT id FROM resources WHERE id = ?", [input.resourceId]);
     if (resource) resourceId = resource.id;
   }
 
   const reference = publicId("FRT");
-  run(
+  await run(
     `INSERT INTO tickets (id, public_id, name, email, category, subject, message, resource_id)
      VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?)`,
     [reference, input.name, input.email, input.category, input.subject, input.message, resourceId],

@@ -10,7 +10,7 @@ import { getProgramme } from "@/lib/queries";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const data = getProgramme(slug);
+  const data = await getProgramme(slug);
   if (!data) return { title: "Course not found" };
   return {
     title: `${data.programme.name} papers, notes and syllabus`,
@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function CoursePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const data = getProgramme(slug);
+  const data = await getProgramme(slug);
   if (!data) notFound();
 
   const { programme, universities, branches, subjects, latest } = data;

@@ -8,10 +8,10 @@ import { getAdminResource, getResourceFormOptions } from "@/lib/admin";
 
 export default async function EditResourcePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const data = getAdminResource(id);
+  const data = await getAdminResource(id);
   if (!data) notFound();
 
-  const options = getResourceFormOptions();
+  const options = await getResourceFormOptions();
 
   return (
     <div className="space-y-4">

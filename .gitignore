@@ -30,3 +30,6 @@ install.log
 # SQLite -> D1 export contains account holders' email addresses; never commit it
 db/d1-data/
 db/*.backup-*.db
+
+# OpenNext build output
+.open-next/
