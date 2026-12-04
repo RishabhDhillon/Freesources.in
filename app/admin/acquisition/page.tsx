@@ -7,6 +7,7 @@ import { ghostscriptBinary } from "@/lib/acquisition/pdf";
 import { searchProviders } from "@/lib/acquisition/discovery";
 import { storageConfig } from "@/lib/acquisition/storage";
 import { getAcquisitionStats, getSettings, listRecentEvents, listRuns } from "@/lib/acquisition/store";
+import { revisionCoverage } from "@/lib/academic/revision-content";
 import { formatBytes, formatDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,32 @@ export default async function AcquisitionDashboard({
   const ai = aiConfig();
   const gs = ghostscriptBinary();
   const configuredProviders = searchProviders().filter((provider) => provider.configured());
+
+  // Autonomous window: the settings are the single source of truth, so an
+  // expired window shows as expired without a background job having to flip it.
+  const autonomousUntil = settings.autonomous_publishing_until ? new Date(settings.autonomous_publishing_until) : null;
+  const autonomousActive =
+    settings.autonomous_publishing_enabled === "1" && !!autonomousUntil && autonomousUntil.getTime() > Date.now();
+  const autonomousRemainingHours = autonomousUntil
+    ? Math.max(0, Math.round((autonomousUntil.getTime() - Date.now()) / 3_600_000))
+    : 0;
+  const lastTickAt = settings.autonomous_last_tick_at || null;
+  let lastTick: { generated?: number; failed?: number; remaining?: number; at?: string; ms?: number } | null = null;
+  try {
+    lastTick = settings.autonomous_last_tick_result ? JSON.parse(settings.autonomous_last_tick_result) : null;
+  } catch {
+    lastTick = null;
+  }
+
+  const revision = await revisionCoverage();
+  const revisionTotals = revision.reduce(
+    (acc, row) => ({
+      units: acc.units + Number(row.units),
+      onePages: acc.onePages + Number(row.onePages),
+      sheets: acc.sheets + Number(row.sheets),
+    }),
+    { units: 0, onePages: 0, sheets: 0 },
+  );
 
   const savings = stats.originalBytes - stats.optimizedBytes;
 
@@ -209,6 +236,78 @@ export default async function AcquisitionDashboard({
                 </span>
               </li>
             </ul>
+          </section>
+
+          <section className="card p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Autonomous mode</h2>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wide ${
+                  autonomousActive ? "bg-mint text-primary" : "bg-paper text-muted"
+                }`}
+              >
+                {autonomousActive ? "active" : settings.autonomous_publishing_enabled === "1" ? "expired" : "off"}
+              </span>
+            </div>
+            <dl className="mt-3 space-y-1.5 text-xs">
+              <div>
+                <dt className="inline font-semibold">Authorised until: </dt>
+                <dd className="inline text-muted">
+                  {autonomousUntil ? `${autonomousUntil.toISOString().slice(0, 16).replace("T", " ")} UTC` : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="inline font-semibold">Remaining: </dt>
+                <dd className="inline text-muted">
+                  {autonomousActive ? `${autonomousRemainingHours}h (${Math.ceil(autonomousRemainingHours / 24)} day(s))` : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="inline font-semibold">Cron schedule: </dt>
+                <dd className="inline text-muted">every 15 minutes on this Worker</dd>
+              </div>
+              <div>
+                <dt className="inline font-semibold">Last tick: </dt>
+                <dd className="inline text-muted">
+                  {lastTickAt ? new Date(lastTickAt).toISOString().slice(0, 16).replace("T", " ") : "never"}
+                  {lastTick ? ` · ${lastTick.generated ?? 0} generated, ${lastTick.failed ?? 0} failed, ${lastTick.remaining ?? 0} left` : ""}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-2 text-[0.66rem] leading-relaxed text-muted">
+              The scheduled tick generates self-made revision material and records every action. Externally collected
+              documents still pass the review gate before publication; the tick never publishes an unvalidated file.
+            </p>
+          </section>
+
+          <section className="card p-5">
+            <h2 className="text-sm font-semibold">Revision content coverage</h2>
+            <p className="mt-1 text-xs text-muted">
+              {revisionTotals.onePages} one-page note(s) and {revisionTotals.sheets} formula/key-concept sheet(s) across{
+                " "}
+              {revisionTotals.units} verified AKTU Semester 3 unit(s).
+            </p>
+            <div className="mt-3 space-y-1.5">
+              {revision.map((row) => {
+                const units = Number(row.units);
+                const done = Number(row.onePages);
+                const pct = units ? Math.round((done / units) * 100) : 0;
+                return (
+                  <div key={row.code} className="flex items-center gap-2 text-[0.66rem]">
+                    <span className="w-16 shrink-0 font-mono text-muted">{row.code}</span>
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-line">
+                      <span className="block h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+                    </span>
+                    <span className="w-20 shrink-0 text-right text-muted">
+                      {done + Number(row.sheets)}/{units * 2}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <Link href="/revision" className="mt-3 inline-block text-[0.68rem] text-primary hover:underline">
+              Open the student revision centre
+            </Link>
           </section>
 
           <section className="card p-5">

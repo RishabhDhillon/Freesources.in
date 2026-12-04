@@ -462,8 +462,17 @@ async function refineWithAi(
 }
 
 async function knownDomains(): Promise<Set<string>> {
-  const rows = await all<{ domain: string }>("SELECT domain FROM discovery_sources UNION SELECT domain FROM source_recommendations");
-  return new Set(rows.map((row) => row.domain.toLowerCase()));
+  // A read failure here only weakens duplicate detection; it must never abort
+  // research (or crash a page that calls it).
+  try {
+    const rows = await all<{ domain: string }>(
+      "SELECT domain FROM discovery_sources UNION SELECT domain FROM source_recommendations",
+    );
+    return new Set(rows.map((row) => row.domain.toLowerCase()));
+  } catch (error) {
+    console.error("[research] knownDomains failed:", error instanceof Error ? error.message : error);
+    return new Set<string>();
+  }
 }
 
 export type ResearchOutcome = {
@@ -646,7 +655,8 @@ export async function researchSources(
 /* ------------------------------------------------------- decision helpers */
 
 export async function listRecommendations(status?: string) {
-  return await all<{
+  try {
+    return await all<{
     id: string;
     name: string;
     domain: string;
@@ -670,8 +680,17 @@ export async function listRecommendations(status?: string) {
             limitations, direct_download, robots_allowed, duplicate_of, status, subject_id, semester, created_at
        FROM source_recommendations ${status ? "WHERE status = ?" : ""}
       ORDER BY created_at DESC, rowid DESC LIMIT 100`,
-    status ? [status] : [],
-  );
+      status ? [status] : [],
+    );
+  } catch (error) {
+    // Missing table or a transient D1 error must degrade to an empty list with a
+    // logged reason, never an unhandled rejection that crashes the admin page.
+    console.error(
+      `[research] listRecommendations(${status ?? "all"}) failed:`,
+      error instanceof Error ? error.message : error,
+    );
+    return [];
+  }
 }
 
 export async function decideRecommendation(

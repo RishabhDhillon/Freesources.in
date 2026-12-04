@@ -15,12 +15,20 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "freeresources-web",
-  "main": ".open-next/worker.js",
+  // Custom entry so this same Worker can also receive Cron Triggers; it reuses
+  // the OpenNext fetch handler unchanged (see workers/web-entry.js).
+  "main": "workers/web-entry.js",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "workers_dev": true,
   "preview_urls": true,
+
+  // Autonomous tick every 15 minutes. The tick itself refuses to do anything
+  // unless the 14-day window is active and unexpired.
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
 
   "routes": [
     { "pattern": "oknotes.in", "custom_domain": true },

@@ -33,3 +33,6 @@ db/*.backup-*.db
 
 # OpenNext build output
 .open-next/
+
+# Local bulk-generation run log
+.bulk-revision.log
