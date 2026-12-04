@@ -19,7 +19,7 @@ type ResourceRow = {
   title: string;
   subject_id: string | null;
   subject_slug: string | null;
-  subject_published: number | null;
+  subject_status: string | null;
   is_sample: number;
   status: string;
   unit_no: number | null;
@@ -33,7 +33,7 @@ type SheetRow = {
   title: string;
   subject_id: string | null;
   subject_slug: string | null;
-  subject_published: number | null;
+  subject_status: string | null;
   unit_no: number;
   storage_key: string;
   size_bytes: number;
@@ -83,7 +83,7 @@ export type CatalogueHealth = {
 async function loadResources(): Promise<ResourceRow[]> {
   return await all<ResourceRow>(
     `SELECT r.id, r.slug, r.title, r.subject_id, s.slug AS subject_slug,
-            s.status AS subject_published, r.is_sample, r.status, r.unit_no,
+            s.status AS subject_status, r.is_sample, r.status, r.unit_no,
             f.storage_key, f.size_bytes, r.content_hash
        FROM resources r
        LEFT JOIN subjects s ON s.id = r.subject_id
@@ -95,7 +95,7 @@ async function loadResources(): Promise<ResourceRow[]> {
 async function loadSheets(): Promise<SheetRow[]> {
   return await all<SheetRow>(
     `SELECT rs.id, rs.title, rs.subject_id, s.slug AS subject_slug,
-            s.status AS subject_published, rs.unit_no, rs.storage_key, rs.size_bytes
+            s.status AS subject_status, rs.unit_no, rs.storage_key, rs.size_bytes
        FROM revision_sheets rs
        LEFT JOIN subjects s ON s.id = rs.subject_id
       ORDER BY rs.subject_id, rs.unit_no`,
@@ -143,7 +143,7 @@ export async function catalogueHealth(): Promise<CatalogueHealth> {
         title: row.title,
         subjectId: row.subject_id,
         subjectSlug: row.subject_slug,
-        subjectPublished: Number(row.subject_published) === 1,
+        subjectPublished: row.subject_status === "published",
         unitNo: row.unit_no,
         storageKey: null,
         status: "hidden",
@@ -174,7 +174,7 @@ export async function catalogueHealth(): Promise<CatalogueHealth> {
       title: row.title,
       subjectId: row.subject_id,
       subjectSlug: row.subject_slug,
-      subjectPublished: Number(row.subject_published) === 1,
+      subjectPublished: row.subject_status === "published",
       unitNo: row.unit_no,
       storageKey: key,
       status,
@@ -208,7 +208,7 @@ export async function catalogueHealth(): Promise<CatalogueHealth> {
       title: row.title,
       subjectId: row.subject_id,
       subjectSlug: row.subject_slug,
-      subjectPublished: Number(row.subject_published) === 1,
+      subjectPublished: row.subject_status === "published",
       unitNo: row.unit_no,
       storageKey: row.storage_key,
       status: "published",
