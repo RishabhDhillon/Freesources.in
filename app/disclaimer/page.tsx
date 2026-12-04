@@ -6,7 +6,7 @@ import PageHeader from "@/components/page-header";
 export const metadata: Metadata = {
   title: "Disclaimer",
   description:
-    "FreeResources is an independent, student-contributed library. It is not affiliated with or endorsed by any university.",
+    "OKNotes is an independent, student-contributed library. It is not affiliated with or endorsed by any university.",
   alternates: { canonical: "/disclaimer" },
 };
 
@@ -25,7 +25,7 @@ export default function DisclaimerPage() {
         <div className="prose-page">
           <h2>Independent platform</h2>
           <p>
-            FreeResources.in is an independent student resource library. It is not owned, operated, endorsed or
+            OKNotes.in is an independent student resource library. It is not owned, operated, endorsed or
             sponsored by AKTU, DTU, NSUT, GGSIPU, CCSU, the University of Delhi, IGNOU, Ambedkar University Delhi or
             any other institution named on this site. University names are used only to describe where academic
             material belongs.

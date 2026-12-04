@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
 
+import { SITE } from "@/lib/site";
+
 import { BrandMark } from "./brand";
 
 export default function AuthShell({
@@ -20,7 +22,7 @@ export default function AuthShell({
         <div className="flex items-center gap-2.5">
           <BrandMark className="h-10 w-10" />
           <span className="font-display text-lg font-semibold">
-            FreeResources<span className="text-accent">.in</span>
+            {SITE.domain}
           </span>
         </div>
         <h2 className="mt-8 max-w-sm text-3xl leading-tight">An account is only for contributing.</h2>

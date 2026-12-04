@@ -1,10 +1,12 @@
 export const SITE = {
-  name: "FreeResources",
-  domain: "FreeResources.in",
-  tagline: "FreeResources.in",
+  name: "OKNotes",
+  domain: "OKNotes.in",
+  tagline: "OKNotes.in",
   description:
     "A free, organised academic resource library for Indian universities — previous year papers, notes, syllabus and practical files, all in one place.",
-  url: process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
+  url:
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    (process.env.NODE_ENV === "development" ? "http://localhost:3000" : "https://oknotes.in"),
   email: "hello@freeresources.in",
 };
 

@@ -97,6 +97,12 @@ npx wrangler deploy --config wrangler.web.jsonc
 
 The Worker name is `freeresources-web`; it is reachable at
 `https://freeresources-web.<subdomain>.workers.dev`.
+The production hostname is `https://oknotes.in`; `www.oknotes.in` redirects to
+the apex hostname. Keep these hostnames and `NEXT_PUBLIC_SITE_URL` in
+`wrangler.web.jsonc` aligned when deploying. The `www` redirect is handled by
+the Next.js app; Cloudflare DNS and zone settings remain managed separately.
+The app also serves `robots.txt` and a D1-backed `sitemap.xml` from the
+canonical hostname.
 
 Verify, in this order:
 

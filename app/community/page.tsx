@@ -8,7 +8,7 @@ import { getCommunityLinks } from "@/lib/queries";
 export const metadata: Metadata = {
   title: "Community",
   description:
-    "Student communities, contribution opportunities and moderation principles for the FreeResources library.",
+    "Student communities, contribution opportunities and moderation principles for the OKNotes library.",
   alternates: { canonical: "/community" },
 };
 

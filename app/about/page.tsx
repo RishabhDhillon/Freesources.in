@@ -6,9 +6,9 @@ import PageHeader from "@/components/page-header";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "About FreeResources",
+  title: "About OKNotes",
   description:
-    "FreeResources.in is a free, student-run academic library for Indian universities. Learn how the library is organised and what we will not do.",
+    "OKNotes.in is a free, student-run academic library for Indian universities. Learn how the library is organised and what we will not do.",
   alternates: { canonical: "/about" },
 };
 
@@ -24,7 +24,7 @@ export default function AboutPage() {
       <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
         <div className="prose-page">
           <p>
-            FreeResources.in began with a familiar problem: a paper exists somewhere in a class group, a senior's
+            OKNotes.in grew from a familiar problem: a paper exists somewhere in a class group, a senior's
             drive, or a photocopy shop — but the student who needs it cannot find it. The material is not scarce.
             It is scattered, badly named and locked inside closed groups.
           </p>

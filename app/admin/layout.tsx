@@ -6,11 +6,12 @@ import AdminCopilot from "@/components/admin/copilot";
 import AdminNav from "@/components/admin/admin-nav";
 import LogoutButton from "@/components/logout-button";
 import { requireAdmin } from "@/lib/auth";
+import { SITE } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: { default: "Admin", template: "%s · FreeResources admin" },
+  title: { default: "Admin", template: `%s · ${SITE.name} admin` },
   robots: { index: false, follow: false },
 };
 
@@ -23,10 +24,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <div className="mx-auto flex h-16 max-w-[90rem] items-center gap-4 px-4 sm:px-6">
           <Link href="/admin" className="flex items-center gap-2">
             <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary font-display text-sm text-paper">
-              F
+              O
             </span>
             <span className="text-sm font-medium">
-              FreeResources <span className="text-muted">Admin</span>
+              {SITE.name} <span className="text-muted">Admin</span>
             </span>
           </Link>
           <div className="ml-auto flex items-center gap-1.5">

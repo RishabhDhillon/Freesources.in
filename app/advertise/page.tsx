@@ -6,7 +6,7 @@ import PageHeader from "@/components/page-header";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Advertise with FreeResources",
+  title: "Advertise with OKNotes",
   description:
     "Reach students searching for university papers, notes and syllabus. Honest, clearly labelled placements on a focused academic library.",
   alternates: { canonical: "/advertise" },
@@ -18,7 +18,7 @@ export default function AdvertisePage() {
       <PageHeader
         eyebrow="Advertise"
         title="Reach students at the moment they are studying"
-        description="FreeResources is used by students looking for a specific subject, semester or paper — not idle scrolling. Placements are limited and always labelled as advertising."
+        description="OKNotes is used by students looking for a specific subject, semester or paper — not idle scrolling. Placements are limited and always labelled as advertising."
       />
 
       <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">

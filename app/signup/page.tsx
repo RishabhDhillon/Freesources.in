@@ -9,7 +9,7 @@ import { first, type SearchParams } from "@/lib/params";
 
 export const metadata: Metadata = {
   title: "Create an account",
-  description: "Create a FreeResources account to contribute papers, notes and syllabus files.",
+  description: "Create an OKNotes account to contribute papers, notes and syllabus files.",
   robots: { index: false, follow: true },
 };
 

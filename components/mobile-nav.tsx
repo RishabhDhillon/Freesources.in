@@ -5,6 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { SITE } from "@/lib/site";
+
 import SearchBar from "./search-bar";
 
 type NavUser = { name: string; role: "student" | "admin" } | null;
@@ -57,7 +59,7 @@ export default function MobileNav({ user }: { user: NavUser }) {
           />
           <div className="absolute inset-y-0 right-0 flex w-full max-w-sm flex-col overflow-y-auto bg-paper p-5 shadow-2xl">
             <div className="mb-5 flex items-center justify-between">
-              <span className="font-display text-lg font-semibold">FreeResources.in</span>
+              <span className="font-display text-lg font-semibold">{SITE.domain}</span>
               <button
                 type="button"
                 onClick={() => setOpen(false)}

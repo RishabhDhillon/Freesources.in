@@ -7,7 +7,7 @@ import { SITE } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Privacy policy",
   description:
-    "What FreeResources stores, why it stores it, how long it is kept, and how to ask for it to be removed.",
+    "What OKNotes stores, why it stores it, how long it is kept, and how to ask for it to be removed.",
   alternates: { canonical: "/privacy" },
 };
 
@@ -26,7 +26,7 @@ export default function PrivacyPage() {
         <div className="prose-page">
           <h2>Who we are</h2>
           <p>
-            FreeResources.in is an independent student resource library. For privacy questions, contact{" "}
+            OKNotes.in is an independent student resource library. For privacy questions, contact{" "}
             <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.
           </p>
 

@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { SITE } from "@/lib/site";
+
 export function BrandMark({ className = "h-9 w-9" }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 40 40" fill="none" aria-hidden="true">
@@ -14,11 +16,11 @@ export function BrandMark({ className = "h-9 w-9" }: { className?: string }) {
 
 export function BrandLockup({ compact = false }: { compact?: boolean }) {
   return (
-    <Link href="/" className="group inline-flex items-center gap-2.5" aria-label="FreeResources home">
+    <Link href="/" className="group inline-flex items-center gap-2.5" aria-label={`${SITE.domain} home`}>
       <BrandMark />
       <span className="leading-tight">
         <span className="block font-display text-[1.05rem] font-semibold tracking-tight text-ink">
-          FreeResources<span className="text-accent">.in</span>
+          OKNotes<span className="text-accent">.in</span>
         </span>
         {!compact && (
           <span className="block text-[0.62rem] font-medium uppercase tracking-[0.16em] text-muted">

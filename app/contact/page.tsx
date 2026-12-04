@@ -8,7 +8,7 @@ import { SITE } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Contact us",
   description:
-    "Contact the FreeResources team about a broken file, a copyright concern, advertising or a missing university.",
+    "Contact the OKNotes team about a broken file, a copyright concern, advertising or a missing university.",
   alternates: { canonical: "/contact" },
 };
 

@@ -4,9 +4,10 @@ import { BookOpen, FileText, GraduationCap, Layers, Search } from "lucide-react"
 import SearchBar from "@/components/search-bar";
 import UniversityCard from "@/components/university-card";
 import { getHomeData, getSiteSetting } from "@/lib/queries";
+import { SITE } from "@/lib/site";
 
 export const metadata = {
-  title: "FreeResources.in — Previous Year Papers, Notes & Syllabus for Indian Universities",
+  title: "OKNotes.in — Previous Year Papers, Notes & Syllabus for Indian Universities",
   description:
     "Find previous year question papers, handwritten notes, syllabus and practical files by university, course, semester and subject. Free, organised and student-run.",
   alternates: { canonical: "/" },
@@ -22,7 +23,7 @@ const QUICK_LINKS = [
 
 export default async function HomePage() {
   const data = await getHomeData();
-  const headline = await getSiteSetting("home_headline", "FreeResources.in");
+  const headline = await getSiteSetting("home_headline", SITE.domain);
   const subhead = await getSiteSetting(
     "home_subhead",
     "PYQs, Notes, syllabus, etc.",

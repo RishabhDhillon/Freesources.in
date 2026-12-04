@@ -24,8 +24,8 @@ const fraunces = Fraunces({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
   title: {
-    default: "FreeResources.in — Previous Year Papers, Notes & Syllabus for Indian Universities",
-    template: "%s | FreeResources.in",
+    default: "OKNotes.in — Previous Year Papers, Notes & Syllabus for Indian Universities",
+    template: "%s | OKNotes.in",
   },
   description: SITE.description,
   keywords: [
@@ -48,14 +48,14 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: SITE.name,
-    title: "FreeResources.in — Every resource your semester needs",
+    title: "OKNotes.in — Every resource your semester needs",
     description: SITE.description,
     url: SITE.url,
     locale: "en_IN",
   },
   twitter: {
     card: "summary_large_image",
-    title: "FreeResources.in — Every resource your semester needs",
+    title: "OKNotes.in — Every resource your semester needs",
     description: SITE.description,
   },
   robots: {
@@ -80,7 +80,7 @@ const organisationJsonLd = {
     {
       "@type": "Organization",
       "@id": `${SITE.url}#organization`,
-      name: "FreeResources.in",
+      name: SITE.domain,
       url: SITE.url,
       email: SITE.email,
       description: SITE.description,
@@ -89,7 +89,7 @@ const organisationJsonLd = {
       "@type": "WebSite",
       "@id": `${SITE.url}#website`,
       url: SITE.url,
-      name: "FreeResources.in",
+      name: SITE.domain,
       publisher: { "@id": `${SITE.url}#organization` },
       potentialAction: {
         "@type": "SearchAction",

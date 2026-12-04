@@ -7,7 +7,7 @@ import { SITE } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Terms and conditions",
   description:
-    "The rules for using FreeResources.in, contributing academic material and accessing the library.",
+    "The rules for using OKNotes.in, contributing academic material and accessing the library.",
   alternates: { canonical: "/terms" },
 };
 
@@ -26,13 +26,13 @@ export default function TermsPage() {
         <div className="prose-page">
           <h2>1. Acceptance</h2>
           <p>
-            By accessing FreeResources.in you agree to these terms. If you do not agree, do not use the site. The site
+            By accessing OKNotes.in you agree to these terms. If you do not agree, do not use the site. The site
             is operated independently and is not affiliated with any university.
           </p>
 
           <h2>2. The service</h2>
           <p>
-            FreeResources provides a searchable library of student-contributed academic material: previous year
+            OKNotes provides a searchable library of student-contributed academic material: previous year
             papers, notes, syllabus, practical files and related resources. Access to published resources is free and
             does not require an account. Accounts are required to contribute, track submissions or administer the
             site.
@@ -63,7 +63,7 @@ export default function TermsPage() {
 
           <h2>5. Your contributions</h2>
           <p>
-            You keep ownership of what you upload. By submitting a resource you grant FreeResources a non-exclusive,
+            You keep ownership of what you upload. By submitting a resource you grant OKNotes a non-exclusive,
             royalty-free, worldwide licence to store, reproduce and display that file and its metadata on the
             platform, and to allow students to view and download it. You confirm you have the right to grant this
             licence.
@@ -101,7 +101,7 @@ export default function TermsPage() {
 
           <h2>10. Limitation of liability</h2>
           <p>
-            To the maximum extent permitted by law, FreeResources and its operators are not liable for indirect,
+            To the maximum extent permitted by law, OKNotes and its operators are not liable for indirect,
             incidental or consequential loss, loss of data, or loss arising from reliance on contributed material.
             Nothing in these terms limits liability that cannot lawfully be limited.
           </p>

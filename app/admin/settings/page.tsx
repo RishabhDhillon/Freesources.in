@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import SettingsForm from "@/components/admin/settings-form";
 import { getSiteSetting } from "@/lib/queries";
+import { SITE } from "@/lib/site";
 
 export default async function AdminSettingsPage() {
   const fields = [
@@ -9,7 +10,7 @@ export default async function AdminSettingsPage() {
       key: "home_headline",
       label: "Homepage headline",
       help: "The large heading at the top of the homepage.",
-      value: await getSiteSetting("home_headline", "FreeResources.in"),
+      value: await getSiteSetting("home_headline", SITE.domain),
       max: 120,
     },
     {

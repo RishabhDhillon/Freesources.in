@@ -26,7 +26,7 @@ const COLUMNS = [
     ],
   },
   {
-    title: "FreeResources",
+    title: "OKNotes",
     links: [
       { href: "/about", label: "About us" },
       { href: "/contact", label: "Contact" },
@@ -47,7 +47,7 @@ export default function SiteFooter() {
             <div className="flex items-center gap-2.5">
               <BrandMark className="h-9 w-9" />
               <span className="font-display text-lg font-semibold">
-                FreeResources<span className="text-accent">.in</span>
+                OKNotes<span className="text-accent">.in</span>
               </span>
             </div>
             <p className="mt-3 text-sm leading-relaxed text-muted">

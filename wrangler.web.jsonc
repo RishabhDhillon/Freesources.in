@@ -23,9 +23,8 @@
   "preview_urls": true,
 
   "routes": [
-    { "pattern": "freesources.in", "custom_domain": true },
-    { "pattern": "www.freesources.in", "custom_domain": true },
-    { "pattern": "freesources.pghunter.in", "custom_domain": true }
+    { "pattern": "oknotes.in", "custom_domain": true },
+    { "pattern": "www.oknotes.in/*", "zone_name": "oknotes.in" }
   ],
 
   "assets": {
@@ -45,6 +44,7 @@
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "freeresources-files" }],
 
   "vars": {
-    "MAX_UPLOAD_MB": "20"
+    "MAX_UPLOAD_MB": "20",
+    "NEXT_PUBLIC_SITE_URL": "https://oknotes.in"
   }
 }

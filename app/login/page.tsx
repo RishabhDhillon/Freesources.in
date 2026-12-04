@@ -9,7 +9,7 @@ import { first, type SearchParams } from "@/lib/params";
 
 export const metadata: Metadata = {
   title: "Log in",
-  description: "Log in to contribute resources, track submissions and manage your FreeResources account.",
+  description: "Log in to contribute resources, track submissions and manage your OKNotes account.",
   robots: { index: false, follow: true },
 };
 

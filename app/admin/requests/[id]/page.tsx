@@ -60,7 +60,7 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
 
           <section className="card p-5">
             <h2 className="text-sm font-semibold">Contact</h2>
-            <a href={`mailto:${row.email}?subject=${encodeURIComponent(`FreeResources request ${row.publicId}`)}`} className="btn btn-secondary btn-sm mt-2">
+            <a href={`mailto:${row.email}?subject=${encodeURIComponent(`OKNotes request ${row.publicId}`)}`} className="btn btn-secondary btn-sm mt-2">
               <Mail size={14} /> {row.email}
             </a>
           </section>

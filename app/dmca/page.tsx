@@ -7,7 +7,7 @@ import { SITE } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Copyright and DMCA policy",
   description:
-    "How to report material on FreeResources that infringes your copyright, what information to include, and how counter-notices work.",
+    "How to report material on OKNotes that infringes your copyright, what information to include, and how counter-notices work.",
   alternates: { canonical: "/dmca" },
 };
 
@@ -26,7 +26,7 @@ export default function DmcaPage() {
         <div className="prose-page">
           <h2>Our position</h2>
           <p>
-            FreeResources hosts academic material contributed by students. We do not host textbooks, paid test
+            OKNotes hosts academic material contributed by students. We do not host textbooks, paid test
             series, software or other commercial content. When a valid copyright complaint is received, the file is
             removed or access is disabled while the claim is reviewed.
           </p>
