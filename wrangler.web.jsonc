@@ -22,6 +22,11 @@
   "workers_dev": true,
   "preview_urls": true,
 
+  "routes": [
+    { "pattern": "freesources.in", "custom_domain": true },
+    { "pattern": "www.freesources.in", "custom_domain": true }
+  ],
+
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
