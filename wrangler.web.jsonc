@@ -24,7 +24,8 @@
 
   "routes": [
     { "pattern": "oknotes.in", "custom_domain": true },
-    { "pattern": "www.oknotes.in/*", "zone_name": "oknotes.in" }
+    { "pattern": "www.oknotes.in/*", "zone_name": "oknotes.in" },
+    { "pattern": "freesources.pghunter.in", "custom_domain": true }
   ],
 
   "assets": {
