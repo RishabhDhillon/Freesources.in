@@ -15,7 +15,7 @@ const SUGGESTIONS = [
 ];
 
 /** Floating operations copilot. Streams replies; mutations require confirmation. */
-export default async function AdminCopilot() {
+export default function AdminCopilot() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [configured, setConfigured] = useState<boolean | null>(null);

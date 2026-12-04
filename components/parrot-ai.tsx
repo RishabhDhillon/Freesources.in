@@ -139,9 +139,9 @@ export default function ParrotAI() {
         const response = await fetch("/api/parrot", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+                      body: JSON.stringify({
             action: "answer",
-            payload: { question_id: question.id, answer: value },
+            payload: { question_id: question.id, answer: value, question },
           }),
         });
         const data = (await response.json().catch(() => ({}))) as ApiReply & { error?: string };
@@ -151,7 +151,7 @@ export default function ParrotAI() {
           {
             role: "parrot",
             text: `${data.correct ? "Correct. " : "Not quite. "}${data.explanation ?? ""}`.trim(),
-            demo: true,
+            demo: data.demo_mode === true,
           },
         ]);
       } catch (caught) {
