@@ -20,6 +20,8 @@ type Turn = {
   demo?: boolean;
   question?: Question;
   plan?: PlanItem[];
+  pdfKey?: string | null;
+  videos?: { title: string; url: string; videoId: string | null; thumbnail: string | null; snippet: string | null }[];
 };
 
 type ApiReply = {
@@ -29,10 +31,13 @@ type ApiReply = {
   plan?: { items?: PlanItem[] } | null;
   explanation?: string;
   correct?: boolean;
+  pdfKey?: string | null;
+  videos?: { title: string; url: string; videoId: string | null; thumbnail: string | null; snippet: string | null }[];
 };
 
 const QUICK_ACTIONS: { label: string; mode: Mode }[] = [
   { label: "Explain", mode: "explain" },
+  { label: "Notes", mode: "explain" },
   { label: "Quiz me", mode: "quiz" },
   { label: "Revision plan", mode: "plan" },
 ];
@@ -113,6 +118,8 @@ export default function ParrotAI() {
             demo: data.demo_mode === true,
             question: data.question ?? undefined,
             plan: data.plan?.items ?? undefined,
+            pdfKey: data.pdfKey ?? null,
+            videos: data.videos ?? undefined,
           },
         ]);
         setPendingQuestion(data.question ?? null);
@@ -161,6 +168,38 @@ export default function ParrotAI() {
       }
     },
     [busy],
+  );
+
+  const loadVideos = useCallback(
+    async (query: string) => {
+      if (busy) return;
+      setBusy(true);
+      setError("");
+      setTurns((current) => [...current, { role: "student", text: `Recommend videos: ${query}` }]);
+      try {
+        const response = await fetch("/api/parrot", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "videos", payload: { message: query, focus_topic: topic || null } }),
+        });
+        const data = (await response.json().catch(() => ({}))) as ApiReply & { error?: string };
+        if (!response.ok) throw new Error(data.error || `Tutor responded ${response.status}`);
+        setTurns((current) => [
+          ...current,
+          {
+            role: "parrot",
+            text: data.videos && data.videos.length ? "Recommended YouTube Videos" : "No verified videos found.",
+            videos: data.videos ?? [],
+            demo: data.demo_mode === true,
+          },
+        ]);
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "Parrot AI is unavailable.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, topic],
   );
 
   function submit(event: React.FormEvent) {
@@ -216,17 +255,19 @@ export default function ParrotAI() {
           </header>
 
           <div className="flex gap-1.5 overflow-x-auto border-b border-line px-3 py-2">
-            {QUICK_ACTIONS.map((action) => {
+            {QUICK_ACTIONS.map((action, i) => {
               const subject = topic || "data structures";
               const message =
-                action.mode === "explain"
-                  ? `Explain ${subject}`
-                  : action.mode === "quiz"
-                    ? `Quiz me on ${subject}`
-                    : `Create a revision plan for ${subject}`;
+                action.label === "Notes"
+                  ? `Provide quick notes for ${subject}`
+                  : action.mode === "explain"
+                    ? `Explain ${subject}`
+                    : action.mode === "quiz"
+                      ? `Quiz me on ${subject}`
+                      : `Create a revision plan for ${subject}`;
               return (
                 <button
-                  key={action.mode}
+                  key={`${action.label}-${i}`}
                   type="button"
                   disabled={busy}
                   onClick={() => void ask(message, action.mode)}
@@ -236,6 +277,14 @@ export default function ParrotAI() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void loadVideos(topic || "data structures")}
+              className="chip shrink-0 hover:border-primary/40 hover:text-primary disabled:opacity-50"
+            >
+              Videos
+            </button>
           </div>
 
           <div ref={historyRef} className="min-h-32 flex-1 space-y-3 overflow-y-auto px-4 py-3">
@@ -272,6 +321,40 @@ export default function ParrotAI() {
                         </li>
                       ))}
                     </ol>
+                  )}
+
+                  {turn.pdfKey && (
+                    <a
+                      href={`/api/parrot/download?key=${encodeURIComponent(turn.pdfKey)}`}
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper px-2.5 py-1.5 text-xs font-medium text-primary hover:border-primary/40"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      Download notes PDF
+                    </a>
+                  )}
+
+                  {turn.videos && turn.videos.length > 0 && (
+                    <div className="mt-3 space-y-2">
+                      {turn.videos.map((v) => (
+                        <a
+                          key={v.url}
+                          href={v.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-2 rounded-lg border border-line bg-paper p-2 text-xs hover:border-primary/40"
+                        >
+                          {v.thumbnail && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={v.thumbnail} alt="" className="h-12 w-20 shrink-0 rounded object-cover" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="line-clamp-2 font-medium">{v.title}</p>
+                            {v.snippet && <p className="mt-0.5 line-clamp-2 text-[0.66rem] text-muted">{v.snippet}</p>}
+                          </div>
+                        </a>
+                      ))}
+                    </div>
                   )}
 
                   {turn.question && turn.question === pendingQuestion && (
