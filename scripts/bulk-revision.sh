@@ -14,28 +14,32 @@ LIMIT="${2:-2}"
 LOG="${3:-.bulk-revision.log}"
 : > "$LOG"
 
-fails=0
+prev=-1
+stalls=0
 for i in $(seq 1 200); do
   out=$(curl -s -m 150 -b "$JAR" -X POST https://oknotes.in/api/admin/revision/generate \
     -H "Content-Type: application/json" -H "Origin: https://oknotes.in" \
     -d "{\"limit\":$LIMIT}")
 
   rem=$(printf '%s' "$out" | sed -n 's/.*"remaining":\([0-9]*\).*/\1/p')
-  gen=$(printf '%s' "$out" | sed -n 's/.*"generated":\[//p' | grep -o '"ok":true' | wc -l | tr -d ' ')
-  printf '%s batch=%s remaining=%s generated=%s\n' "$(date -u +%H:%M:%S)" "$i" "${rem:-?}" "$gen" >> "$LOG"
+  printf '%s batch=%s remaining=%s\n' "$(date -u +%H:%M:%S)" "$i" "${rem:-?}" >> "$LOG"
 
   if [ "${rem:-x}" = "0" ]; then
     echo "DONE remaining=0" >> "$LOG"
     exit 0
   fi
 
-  if [ "$gen" = "0" ]; then
-    fails=$((fails + 1))
+  # Progress is measured by how much work is left, not by counting successes in
+  # the response body (a batch can legitimately return one success and one error).
+  if [ "${rem:-x}" != "x" ] && [ "$rem" -lt "$prev" ] 2>/dev/null; then
+    stalls=0
   else
-    fails=0
+    stalls=$((stalls + 1))
   fi
-  if [ "$fails" -ge 5 ]; then
-    echo "ABORT 5 consecutive batches generated nothing" >> "$LOG"
+  prev="${rem:-$prev}"
+
+  if [ "$stalls" -ge 8 ]; then
+    echo "ABORT no progress in 8 batches (see endpoint response above)" >> "$LOG"
     exit 2
   fi
 done

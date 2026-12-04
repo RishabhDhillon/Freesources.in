@@ -36,3 +36,6 @@ db/*.backup-*.db
 
 # Local bulk-generation run log
 .bulk-revision.log
+
+# Local wrangler tail capture
+.tail.log
