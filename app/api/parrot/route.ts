@@ -3,8 +3,9 @@ import { NextResponse } from "next/server";
 import { clientIp, fail, guardOrigin, rateLimit } from "@/lib/http";
 import { aiConfig, completeChat } from "@/lib/acquisition/ai";
 import { webSearch } from "@/lib/acquisition/providers";
-import { storePdfBuffer } from "@/lib/storage";
 import { buildParrotPdf } from "@/lib/parrot-pdf";
+import { publishCatalogPdf } from "@/lib/catalogue-publish";
+import { findSubjectInText, getSubjectCatalogue, type CatalogueItem } from "@/lib/catalogue";
 
 export const runtime = "nodejs";
 
@@ -35,7 +36,74 @@ type ApiReply = {
   pdfKey?: string | null;
   videos?: { title: string; url: string; videoId: string | null; thumbnail: string | null; snippet: string | null }[];
   intent?: string;
+  library?: LibraryItem[];
+  publication?: {
+    resourceId: string | null;
+    slug: string | null;
+    url: string | null;
+    verified: boolean;
+    duplicate: boolean;
+    reason: string;
+  } | null;
 };
+
+type LibraryItem = {
+  id: string;
+  title: string;
+  typeLabel: string;
+  unitNo: number | null;
+  originLabel: string;
+  previewHref: string | null;
+  downloadHref: string | null;
+};
+
+const MODE_SECTIONS: Record<string, string[]> = {
+  notes: ["study-notes", "one-page-notes"],
+  explain: ["study-notes", "one-page-notes"],
+  revision: ["one-page-notes", "formula-sheets", "key-concepts"],
+  formula: ["formula-sheets", "key-concepts"],
+  pyq: ["previous-year-questions", "solved-papers", "important-questions"],
+};
+
+const MODE_CATEGORY: Record<string, string> = {
+  notes: "digital-notes",
+  explain: "digital-notes",
+  revision: "one-page-notes",
+  formula: "formula-sheet",
+  // Generated practice questions are never filed as an actual previous-year paper.
+  pyq: "important-questions",
+};
+
+const MODE_TITLE: Record<string, string> = {
+  notes: "Unit-wise Study Notes",
+  explain: "Study Notes",
+  revision: "One-Page Revision Notes",
+  formula: "Formula Sheet",
+  pyq: "Practice Question Set",
+};
+
+function toLibraryItem(item: CatalogueItem): LibraryItem {
+  return {
+    id: item.id,
+    title: item.title,
+    typeLabel: item.typeLabel,
+    unitNo: item.unitNo,
+    originLabel: item.originLabel,
+    previewHref: item.previewHref,
+    downloadHref: item.downloadHref,
+  };
+}
+
+function inferUnitNo(text: string): number | null {
+  const match = text.match(/\bunit\s*[-–:]?\s*(\d{1,2})\b/i) ?? text.match(/\bunit\s*[-–:]?\s*(I|II|III|IV|V)\b/i);
+  if (!match) return null;
+  if (/^\d+$/.test(match[1])) {
+    const value = Number(match[1]);
+    return value >= 1 && value <= 12 ? value : null;
+  }
+  const roman: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5 };
+  return roman[match[1].toUpperCase()] ?? null;
+}
 
 function configured(): boolean {
   return aiConfig().configured;
@@ -134,6 +202,27 @@ export async function POST(request: Request) {
 
       // Default: explain / notes / formula / pyq
       const intent = mode;
+
+      // The library comes first: if the subject already has the PDF the student
+      // is asking for, offer it instead of generating and storing a duplicate.
+      const matchedSubject = await findSubjectInText(`${topic} ${message}`);
+      let library: LibraryItem[] = [];
+      let catalogueSubjectSlug: string | null = null;
+      let catalogueUnitNo: number | null = null;
+      if (matchedSubject) {
+        catalogueSubjectSlug = matchedSubject.slug;
+        const catalogue = await getSubjectCatalogue(matchedSubject.slug);
+        if (catalogue) {
+          const wanted = MODE_SECTIONS[mode] ?? [];
+          library = catalogue.items
+            .filter((item) => wanted.includes(item.section))
+            .slice(0, 8)
+            .map(toLibraryItem);
+          const inferred = inferUnitNo(`${topic} ${message}`);
+          if (inferred && catalogue.units.some((unit) => unit.unitNo === inferred)) catalogueUnitNo = inferred;
+        }
+      }
+
       const result = await completeChat({
         temperature: 0.3,
         messages: [
@@ -143,21 +232,62 @@ export async function POST(request: Request) {
       });
       const text = result.content || "I could not find an answer for that.";
 
-      // Immediate PDF generation
+      // A PDF is only generated when the catalogue has nothing to offer, so a
+      // repeat question does not create a second copy of the same material.
       let pdfKey: string | null = null;
-      try {
-        const pdfBytes = await buildParrotPdf({
-          title: topic ? `${topic} — Study Notes` : "Study Notes",
-          subtitle: contextLine(payload) || undefined,
-          body: text,
-        });
-        const stored = await storePdfBuffer(Buffer.from(pdfBytes), "parrot-notes.pdf");
-        pdfKey = stored.storageKey;
-      } catch (e) {
-        console.warn("[parrot] pdf generation failed:", e instanceof Error ? e.message : e);
+      let publication: ApiReply["publication"] = null;
+      if (library.length === 0) {
+        try {
+          const title = topic ? `${topic} — ${MODE_TITLE[mode] ?? "Study Notes"}` : `${matchedSubject?.name ?? "Study Notes"} — ${MODE_TITLE[mode] ?? "Study Notes"}`;
+          const pdfBytes = await buildParrotPdf({
+            title,
+            subtitle: contextLine(payload) || undefined,
+            body: text,
+          });
+          const bytes = Buffer.from(pdfBytes);
+
+          if (matchedSubject) {
+            // Same publication path as acquisition and the revision engine:
+            // store, associate, publish, then verify through the catalogue.
+            const published = await publishCatalogPdf({
+              bytes,
+              title,
+              description: `Generated by Parrot AI${catalogueUnitNo ? ` for unit ${catalogueUnitNo}` : ""} of ${matchedSubject.name}. Original OKNotes material, not a university document.`,
+              subjectId: matchedSubject.id,
+              categorySlug: MODE_CATEGORY[mode] ?? "digital-notes",
+              unitNo: catalogueUnitNo,
+              origin: "oknotes-self-made",
+              verification: "source-grounded",
+              contributor: "Parrot AI (OKNotes self-made)",
+            });
+            publication = {
+              resourceId: published.resourceId,
+              slug: published.slug,
+              url: published.slug
+                ? catalogueUnitNo
+                  ? `/subjects/${matchedSubject.slug}/unit/${catalogueUnitNo}`
+                  : `/subjects/${matchedSubject.slug}`
+                : null,
+              verified: published.verified,
+              duplicate: published.duplicate,
+              reason: published.reason,
+            };
+            // The stored object is downloadable either way; `publication.verified`
+            // is what tells the client whether it is also in the library.
+            pdfKey = published.storageKey;
+            if (!published.published) console.warn("[parrot] catalogue publication failed:", published.reason);
+          } else {
+            console.warn("[parrot] no subject matched; PDF not catalogued");
+          }
+        } catch (e) {
+          console.warn("[parrot] pdf generation failed:", e instanceof Error ? e.message : e);
+        }
       }
 
-      return NextResponse.json({ text, demo_mode: false, pdfKey, intent } as ApiReply, { headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json(
+        { text, demo_mode: false, pdfKey, intent, library, publication } as ApiReply,
+        { headers: { "Cache-Control": "no-store" } },
+      );
     } catch (error) {
       return fail(error instanceof Error ? error.message : "Parrot AI failed.", 502);
     }

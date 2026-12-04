@@ -936,9 +936,46 @@ async function publishing(job: JobRecord): Promise<void> {
   const metadata = (payload.metadata ?? {}) as Record<string, unknown>;
   if (!job.published_resource_id) throw new Error("The draft resource record is missing.");
 
-  await run("UPDATE resources SET status='published', published_at=datetime('now'), updated_at=datetime('now') WHERE id = ?", [
-    job.published_resource_id,
-  ]);
+  const requestedUnit = Number((payload as Record<string, unknown>).unitNo);
+  const unitNo = Number.isInteger(requestedUnit) && requestedUnit >= 1 && requestedUnit <= 12 ? requestedUnit : null;
+
+  await run(
+    `UPDATE resources
+        SET status = 'published', published_at = datetime('now'), updated_at = datetime('now'),
+            content_origin = COALESCE(content_origin, 'external-collected'),
+            verification_status = 'verified',
+            unit_no = COALESCE(unit_no, ?)
+      WHERE id = ?`,
+    [unitNo, job.published_resource_id],
+  );
+
+  // End-to-end verification: a published acquisition has to be discoverable in
+  // the catalogue the subject pages render, otherwise a student never sees it.
+  try {
+    const { getSubjectCatalogue } = await import("../catalogue");
+    const subjectRow = await one<{ slug: string }>("SELECT slug FROM subjects WHERE id = ?", [context.subjectId]);
+    if (subjectRow) {
+      const catalogue = await getSubjectCatalogue(subjectRow.slug);
+      const visible = catalogue?.items.some((item) => item.id === job.published_resource_id);
+      if (!visible) {
+        await recordEvent(
+          job.id,
+          "publishing",
+          "running",
+          "Published record is not visible in the public catalogue.",
+          "warn",
+        );
+      }
+    }
+  } catch (error) {
+    await recordEvent(
+      job.id,
+      "publishing",
+      "running",
+      `Catalogue verification failed: ${error instanceof Error ? error.message : "unknown error"}`,
+      "warn",
+    );
+  }
 
   if (context.curriculumId) {
     const stored = job.asset_id

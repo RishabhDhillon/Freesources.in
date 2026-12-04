@@ -133,6 +133,31 @@ export function renderSheetBody(content: SheetContent, kind: SheetKind): string 
   return out.join("\n");
 }
 
+/**
+ * Providers occasionally wrap JSON in markdown fences or add a sentence before
+ * it. Both used to discard a perfectly good sheet, so the object is recovered
+ * from the first `{` to the last `}` before parsing.
+ */
+function parseJsonObject(text: string): unknown | null {
+  const cleaned = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  const candidates = [cleaned];
+  const first = cleaned.indexOf("{");
+  const last = cleaned.lastIndexOf("}");
+  if (first >= 0 && last > first) candidates.push(cleaned.slice(first, last + 1));
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 const KIND_INSTRUCTIONS: Record<SheetKind, string> = {
   "one-page-notes":
     "Produce concise one-page revision notes: definitions, key concepts, distinctions, algorithms/steps, essential facts, common mistakes, high-priority exam topics and quick revision questions.",
@@ -164,6 +189,7 @@ export async function generateSheetContent(input: {
           "Verify mathematics and algorithms you state: formula, symbol meanings, units and applicability must be correct.",
           "Be dense and useful. No greetings, no filler, no bird jokes, no motivational text.",
           'Return JSON only, matching: {"title":string,"definitions":[{"term":string,"definition":string}],"keyConcepts":[string],"distinctions":[{"a":string,"b":string,"difference":string}],"algorithms":[{"name":string,"steps":[string]}],"formulas":[{"expression":string,"symbols":string,"units":string,"conditions":string}],"examples":[string],"commonMistakes":[string],"examTopics":[string],"quickQuestions":[string],"references":[string]}',
+          "No markdown fences, no commentary before or after the JSON. Keep every list within 10 items and the whole response under 1600 words so it is not truncated.",
           KIND_INSTRUCTIONS[input.kind],
         ].join(" "),
       },
@@ -184,12 +210,8 @@ export async function generateSheetContent(input: {
     ],
   });
 
-  let json: unknown;
-  try {
-    json = JSON.parse(result.content);
-  } catch {
-    throw new Error("The AI response was not valid JSON; nothing was stored.");
-  }
+  const json = parseJsonObject(result.content);
+  if (json === null) throw new Error("The AI response was not valid JSON; nothing was stored.");
   const parsed = SheetSchema.safeParse(json);
   if (!parsed.success) {
     throw new Error(

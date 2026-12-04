@@ -47,6 +47,11 @@ type R2BucketLike = {
   ): Promise<unknown>;
   get(key: string): Promise<R2ObjectLike | null>;
   delete(key: string): Promise<unknown>;
+  list?(options?: { limit?: number; cursor?: string }): Promise<{
+    objects: { key: string; size?: number }[];
+    truncated?: boolean;
+    cursor?: string;
+  }>;
 };
 
 let bucketPromise: Promise<R2BucketLike | null> | null = null;
@@ -156,6 +161,61 @@ export async function readStoredFile(storageKey: string): Promise<Buffer> {
     return Buffer.from(await object.arrayBuffer());
   }
   return fs.readFile(resolveStoredFile(storageKey));
+}
+
+/**
+ * Verifies a stored object really exists and really is a PDF.
+ *
+ * Used by the catalogue visibility health check: a D1 row is not evidence that
+ * a student can open the file.
+ */
+export async function inspectStoredFile(
+  storageKey: string,
+): Promise<{ exists: boolean; sizeBytes: number; isPdf: boolean }> {
+  const r2 = await bucket();
+  if (r2) {
+    const object = await r2.get(storageKey);
+    if (!object) return { exists: false, sizeBytes: 0, isPdf: false };
+    const bytes = new Uint8Array(await object.arrayBuffer());
+    return {
+      exists: true,
+      sizeBytes: bytes.byteLength,
+      isPdf: Buffer.from(bytes.subarray(0, 5)).toString("latin1") === "%PDF-",
+    };
+  }
+  try {
+    const target = resolveStoredFile(storageKey);
+    const stat = await fs.stat(target);
+    const handle = await fs.open(target, "r");
+    const head = Buffer.alloc(5);
+    await handle.read(head, 0, 5, 0);
+    await handle.close();
+    return { exists: true, sizeBytes: stat.size, isPdf: head.toString("latin1") === "%PDF-" };
+  } catch {
+    return { exists: false, sizeBytes: 0, isPdf: false };
+  }
+}
+
+/** Every stored key, for orphan detection. Returns null when listing is unavailable. */
+export async function listStoredKeys(): Promise<string[] | null> {
+  const r2 = await bucket();
+  if (r2) {
+    if (!r2.list) return null;
+    const keys: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 50; page += 1) {
+      const result = await r2.list({ limit: 1000, cursor });
+      for (const object of result.objects) keys.push(object.key);
+      if (!result.truncated || !result.cursor) break;
+      cursor = result.cursor;
+    }
+    return keys;
+  }
+  try {
+    return await fs.readdir(STORAGE_DIR);
+  } catch {
+    return [];
+  }
 }
 
 export async function duplicateStoredFile(

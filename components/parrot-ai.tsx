@@ -14,6 +14,25 @@ type Question = {
 
 type PlanItem = { title: string; detail: string };
 
+type LibraryItem = {
+  id: string;
+  title: string;
+  typeLabel: string;
+  unitNo: number | null;
+  originLabel: string;
+  previewHref: string | null;
+  downloadHref: string | null;
+};
+
+type Publication = {
+  resourceId: string | null;
+  slug: string | null;
+  url: string | null;
+  verified: boolean;
+  duplicate: boolean;
+  reason: string;
+};
+
 type Turn = {
   role: "parrot" | "student";
   text: string;
@@ -21,6 +40,8 @@ type Turn = {
   question?: Question;
   plan?: PlanItem[];
   pdfKey?: string | null;
+  library?: LibraryItem[];
+  publication?: Publication | null;
   videos?: { title: string; url: string; videoId: string | null; thumbnail: string | null; snippet: string | null }[];
 };
 
@@ -32,6 +53,8 @@ type ApiReply = {
   explanation?: string;
   correct?: boolean;
   pdfKey?: string | null;
+  library?: LibraryItem[];
+  publication?: Publication | null;
   videos?: { title: string; url: string; videoId: string | null; thumbnail: string | null; snippet: string | null }[];
 };
 
@@ -119,6 +142,8 @@ export default function ParrotAI() {
             question: data.question ?? undefined,
             plan: data.plan?.items ?? undefined,
             pdfKey: data.pdfKey ?? null,
+            library: data.library ?? [],
+            publication: data.publication ?? null,
             videos: data.videos ?? undefined,
           },
         ]);
@@ -332,6 +357,58 @@ export default function ParrotAI() {
                     >
                       Download notes PDF
                     </a>
+                  )}
+
+                  {turn.library && turn.library.length > 0 && (
+                    <div className="mt-2 space-y-1.5">
+                      <p className="text-[0.6rem] font-semibold uppercase tracking-wide text-muted">
+                        Already in the OKNotes library
+                      </p>
+                      {turn.library.map((item) => (
+                        <div key={item.id} className="rounded-lg border border-line bg-paper px-2.5 py-2">
+                          <p className="text-xs font-medium leading-snug">{item.title}</p>
+                          <p className="mt-0.5 text-[0.62rem] text-muted">
+                            {item.typeLabel}
+                            {item.unitNo ? ` · Unit ${item.unitNo}` : " · Whole subject"} · {item.originLabel}
+                          </p>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {item.previewHref && (
+                              <a
+                                href={item.previewHref}
+                                target="_blank"
+                                rel="noopener"
+                                className="rounded-md border border-line px-2 py-1 text-[0.65rem] text-primary hover:border-primary/40"
+                              >
+                                Preview
+                              </a>
+                            )}
+                            {item.downloadHref && (
+                              <a
+                                href={item.downloadHref}
+                                className="rounded-md bg-primary px-2 py-1 text-[0.65rem] text-on-primary"
+                              >
+                                Download
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {turn.publication?.verified && (
+                    <p className="mt-2 text-[0.65rem] text-muted">
+                      Saved to the library
+                      {turn.publication.url ? (
+                        <>
+                          {" — "}
+                          <a href={turn.publication.url} className="text-primary hover:underline">
+                            view it on the subject page
+                          </a>
+                        </>
+                      ) : null}
+                      {turn.publication.duplicate ? " (already existed, no duplicate created)" : ""}.
+                    </p>
                   )}
 
                   {turn.videos && turn.videos.length > 0 && (

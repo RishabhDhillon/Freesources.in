@@ -26,6 +26,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     label: "Library",
     items: [
       { href: "/admin/resources", label: "Resources" },
+      { href: "/admin/catalogue", label: "Visibility health" },
       { href: "/admin/contributions", label: "Contributions" },
     ],
   },
