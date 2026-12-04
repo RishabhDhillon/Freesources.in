@@ -24,7 +24,8 @@
 
   "routes": [
     { "pattern": "freesources.in", "custom_domain": true },
-    { "pattern": "www.freesources.in", "custom_domain": true }
+    { "pattern": "www.freesources.in", "custom_domain": true },
+    { "pattern": "freesources.pghunter.in", "custom_domain": true }
   ],
 
   "assets": {
