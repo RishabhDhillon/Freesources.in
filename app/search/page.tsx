@@ -7,6 +7,7 @@ import EmptyState from "@/components/empty-state";
 import Pagination from "@/components/pagination";
 import ResourceCard from "@/components/resource-card";
 import SearchBar from "@/components/search-bar";
+import SelfMadeShelf from "@/components/self-made-shelf";
 import {
   getTrendingSearches,
   listSubjects,
@@ -215,6 +216,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
                 />
               </section>
             )}
+
+            <SelfMadeShelf
+              q={q}
+              pageSize={6}
+              basePath="/search"
+              title="OKNotes self-made PDFs matching this search"
+              description="Unit-wise notes, one-page revisions and formula sheets from the unified catalogue."
+            />
 
             {results.subjects.length > 0 && (
               <section>

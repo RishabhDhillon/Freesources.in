@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, Download, ExternalLink, FileText, Layers, Sigma, Zap } from "lucide-react";
+import { ArrowRight, Layers, Zap } from "lucide-react";
 
-import EmptyState from "@/components/empty-state";
-import { formatBytes, formatDate } from "@/lib/format";
-import { getSubjectCatalogue, type CatalogueItem } from "@/lib/catalogue";
+import CategoryCard from "@/components/category-card";
+import { getSubjectCatalogue, summarizeCategories } from "@/lib/catalogue";
 
 export const dynamic = "force-dynamic";
 
@@ -19,86 +18,10 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     title: `${s.name}${s.code ? ` (${s.code})` : ""} — ${s.universityShort} notes, papers and revision sheets`,
     description:
       total > 0
-        ? `${total} PDF${total === 1 ? "" : "s"} for ${s.name} (${s.code ?? "—"}), ${s.universityShort} ${s.programmeShort} semester ${s.semester}: unit-wise notes, previous-year questions and OKNotes revision sheets.`
+        ? `${total} PDF${total === 1 ? "" : "s"} for ${s.name} (${s.code ?? "—"}), ${s.universityShort} ${s.programmeShort} semester ${s.semester}: short notes, detailed notes, previous year questions, solved papers, formula sheets and revision sheets by unit.`
         : `${s.name} resources for ${s.universityShort} ${s.programmeShort}, semester ${s.semester}.`,
     alternates: { canonical: `/subjects/${slug}` },
   };
-}
-
-function verificationLabel(value: string): string {
-  switch (value) {
-    case "reviewed":
-      return "Human-reviewed";
-    case "source-grounded":
-      return "Source-grounded";
-    case "verified":
-      return "Verified";
-    default:
-      return "Unverified";
-  }
-}
-
-function ItemCard({ item }: { item: CatalogueItem }) {
-  const Icon = item.section === "formula-sheets" || item.section === "key-concepts" ? Sigma : FileText;
-  return (
-    <article className="card flex flex-col p-4">
-      <div className="flex items-start gap-2.5">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-mint text-primary">
-          <Icon size={16} />
-        </span>
-        <div className="min-w-0">
-          <p className="text-[0.66rem] font-semibold uppercase tracking-wide text-primary">{item.typeLabel}</p>
-          <h3 className="mt-0.5 text-sm font-medium leading-snug">{item.title}</h3>
-        </div>
-      </div>
-
-      <dl className="mt-3 space-y-1 text-[0.68rem] text-muted">
-        <div>
-          <dt className="inline font-semibold text-ink">Subject: </dt>
-          <dd className="inline">
-            {item.subjectName}
-            {item.subjectCode ? ` (${item.subjectCode})` : ""}
-          </dd>
-        </div>
-        <div>
-          <dt className="inline font-semibold text-ink">Unit: </dt>
-          <dd className="inline">
-            {item.unitNo ? `Unit ${item.unitNo}${item.unitTitle ? ` — ${item.unitTitle}` : ""}` : "Whole subject"}
-          </dd>
-        </div>
-        <div>
-          <dt className="inline font-semibold text-ink">Source: </dt>
-          <dd className="inline">{item.originLabel}</dd>
-        </div>
-        <div>
-          <dt className="inline font-semibold text-ink">Verification: </dt>
-          <dd className="inline">{verificationLabel(item.verification)}</dd>
-        </div>
-        <div className="flex flex-wrap gap-x-3">
-          <span>{item.sizeBytes ? formatBytes(item.sizeBytes) : "Size unknown"}</span>
-          <span>· Updated {formatDate(item.updatedAt)}</span>
-        </div>
-      </dl>
-
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        {item.previewHref && (
-          <a href={item.previewHref} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
-            <ExternalLink size={12} /> Preview
-          </a>
-        )}
-        {item.downloadHref && (
-          <a href={item.downloadHref} className="btn btn-primary btn-sm">
-            <Download size={12} /> Download PDF
-          </a>
-        )}
-        {item.openHref && (
-          <Link href={item.openHref} className="btn btn-ghost btn-sm">
-            Details
-          </Link>
-        )}
-      </div>
-    </article>
-  );
 }
 
 export default async function SubjectPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -106,7 +29,9 @@ export default async function SubjectPage({ params }: { params: Promise<{ slug: 
   const data = await getSubjectCatalogue(slug);
   if (!data) notFound();
 
-  const { subject, units, items, sections, subjectLevel } = data;
+  const { subject, units, items } = data;
+  const categories = summarizeCategories(data);
+  const filled = categories.filter((category) => category.itemCount > 0);
   const contributeHref = `/contribute?university=${subject.universitySlug}&programme=${subject.programmeSlug}${
     subject.branchSlug ? `&branch=${subject.branchSlug}` : ""
   }&subject=${subject.slug}`;
@@ -123,6 +48,12 @@ export default async function SubjectPage({ params }: { params: Promise<{ slug: 
             </Link>
             <span>/</span>
             <span>{subject.programmeShort}</span>
+            {subject.branchName && (
+              <>
+                <span>/</span>
+                <span>{subject.branchName}</span>
+              </>
+            )}
             <span>/</span>
             <span>Semester {subject.semester}</span>
             <span>/</span>
@@ -138,12 +69,17 @@ export default async function SubjectPage({ params }: { params: Promise<{ slug: 
                     {subject.code}
                   </span>
                 )}
-                <span className="chip">{items.length} PDF{items.length === 1 ? "" : "s"}</span>
+                <span className="chip">
+                  {items.length} PDF{items.length === 1 ? "" : "s"}
+                </span>
+                <span className="chip">
+                  {filled.length} of {categories.length} categories filled
+                </span>
               </div>
               <h1 className="mt-2 text-[2rem] leading-tight sm:text-[2.5rem]">{subject.name}</h1>
               <p className="mt-1 text-sm text-muted">
                 {subject.universityName} · {subject.programmeName}
-                {subject.branchName ? ` · ${subject.branchName}` : ""}
+                {subject.branchName ? ` · ${subject.branchName}` : ""} · Semester {subject.semester}
               </p>
             </div>
             <Link href={contributeHref} className="btn btn-secondary btn-sm shrink-0">
@@ -153,15 +89,32 @@ export default async function SubjectPage({ params }: { params: Promise<{ slug: 
         </div>
       </div>
 
-      <div className="mx-auto max-w-6xl space-y-8 px-4 py-9 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-6xl space-y-9 px-4 py-9 sm:px-6 lg:px-8">
+        <section>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="eyebrow">Step 1</p>
+              <h2 className="mt-1 text-xl">Choose what you need</h2>
+            </div>
+            <p className="text-[0.68rem] text-muted">Then pick a unit and open the PDF</p>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {categories.map((category) => (
+              <CategoryCard key={category.section} category={category} subjectSlug={subject.slug} />
+            ))}
+          </div>
+        </section>
+
         {units.length > 0 && (
           <section>
             <div className="flex items-end justify-between gap-3">
               <div>
-                <p className="eyebrow">Browse</p>
-                <h2 className="mt-1 text-xl">Units</h2>
+                <p className="eyebrow">Or start from a unit</p>
+                <h2 className="mt-1 flex items-center gap-2 text-xl">
+                  <Layers size={17} className="text-primary" /> All units
+                </h2>
               </div>
-              <p className="text-[0.68rem] text-muted">Open a unit to see every file for it</p>
+              <p className="text-[0.68rem] text-muted">Every file for a unit, across all categories</p>
             </div>
             <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {units.map((unit) => (
@@ -184,45 +137,33 @@ export default async function SubjectPage({ params }: { params: Promise<{ slug: 
           </section>
         )}
 
-        {items.length === 0 ? (
-          <EmptyState
-            title="No PDFs for this subject yet"
-            description="Nothing has been published for this subject. Request the material and it will be added to this page — or use Parrot AI to generate unit-wise notes now."
-            actionHref={`/request?subject=${encodeURIComponent(subject.name)}&code=${encodeURIComponent(subject.code ?? "")}`}
-            actionLabel="Request material"
-          />
-        ) : (
-          sections.map((section) => (
-            <section key={section.section} id={section.section}>
-              <div className="flex items-end justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Layers size={16} className="text-primary" />
-                  <h2 className="text-xl">{section.label}</h2>
-                </div>
-                <p className="text-[0.68rem] text-muted">
-                  {section.items.length} file{section.items.length === 1 ? "" : "s"}
-                </p>
-              </div>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {section.items.map((item) => (
-                  <ItemCard key={`${item.source}-${item.id}`} item={item} />
-                ))}
-              </div>
-            </section>
-          ))
-        )}
-
-        {subjectLevel.length > 0 && (
-          <p className="text-[0.68rem] text-muted">
-            {subjectLevel.length} file(s) apply to the whole subject and appear on every unit page.
-          </p>
+        {items.length === 0 && (
+          <div className="card p-6 text-sm text-muted">
+            <p className="font-medium text-ink">No PDFs for this subject yet</p>
+            <p className="mt-1">
+              Nothing has been published for this subject. Request the material and it will be added to these pages — or
+              ask Parrot AI to generate unit-wise notes now, which are saved into the same categories.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link
+                href={`/request?subject=${encodeURIComponent(subject.name)}&code=${encodeURIComponent(subject.code ?? "")}`}
+                className="btn btn-primary btn-sm"
+              >
+                Request material
+              </Link>
+              <Link href="/parrot" className="btn btn-secondary btn-sm">
+                Ask Parrot AI
+              </Link>
+            </div>
+          </div>
         )}
 
         <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="flex items-start gap-2">
             <Zap size={16} className="mt-0.5 shrink-0 text-primary" />
             <p className="text-xs text-muted">
-              Missing a topic? Parrot AI can answer now, and any PDF it generates is saved to this library.
+              Missing a topic? Parrot AI can answer now, and any PDF it generates is saved to this subject&apos;s library
+              in the right category and unit.
             </p>
           </div>
           <Link href="/parrot" className="btn btn-secondary btn-sm">

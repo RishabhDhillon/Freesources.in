@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import PageHeader from "@/components/page-header";
 import ResourceBrowser from "@/components/resource-browser";
 import SearchBar from "@/components/search-bar";
+import SelfMadeShelf from "@/components/self-made-shelf";
 import { parseResourceFilters, type SearchParams } from "@/lib/params";
 
 export const metadata: Metadata = {
@@ -32,6 +33,13 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
       </PageHeader>
 
       <ResourceBrowser filters={filters} searchParams={params} basePath="/notes" />
+
+      <SelfMadeShelf
+        q={filters.q}
+        page={filters.page}
+        basePath="/notes"
+        sections={["short-notes", "detailed-notes", "one-page-notes", "formula-sheets", "important-questions"]}
+      />
     </>
   );
 }

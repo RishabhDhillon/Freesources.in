@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import PageHeader from "@/components/page-header";
 import ResourceBrowser from "@/components/resource-browser";
 import SearchBar from "@/components/search-bar";
+import SelfMadeShelf from "@/components/self-made-shelf";
 import { parseResourceFilters, type SearchParams } from "@/lib/params";
 
 export const metadata: Metadata = {
@@ -32,6 +33,14 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
       </PageHeader>
 
       <ResourceBrowser filters={filters} searchParams={params} basePath="/resources" />
+
+      <SelfMadeShelf
+        q={filters.q}
+        page={filters.page}
+        basePath="/resources"
+        title="OKNotes self-made PDFs"
+        description="Revision sheets, one-page notes and formula sheets generated from official syllabus topics — every one filed against its subject, category and unit."
+      />
     </>
   );
 }

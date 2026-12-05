@@ -11,45 +11,78 @@ import { all, one } from "./db";
  * student-facing page and the public API read from here, so a PDF that is
  * stored, associated and published is visible by definition — there is no
  * second query path that could disagree.
+ *
+ * Navigation is AKTU → B.Tech → branch → semester → subject → category → unit
+ * → PDF. A subject page lists categories, a category page lists its units, and
+ * a unit page lists the PDFs for that category and unit only.
  */
 
 export type CatalogueSection =
-  | "study-notes"
+  | "short-notes"
+  | "detailed-notes"
   | "previous-year-questions"
   | "solved-papers"
   | "one-page-notes"
   | "formula-sheets"
-  | "key-concepts"
   | "important-questions"
-  | "lab-manuals"
   | "syllabus"
+  | "lab-manuals"
+  | "assignments"
   | "other";
 
 export const SECTION_ORDER: CatalogueSection[] = [
-  "study-notes",
+  "short-notes",
+  "detailed-notes",
   "previous-year-questions",
   "solved-papers",
   "one-page-notes",
   "formula-sheets",
-  "key-concepts",
   "important-questions",
-  "lab-manuals",
   "syllabus",
+  "lab-manuals",
+  "assignments",
   "other",
 ];
 
 export const SECTION_LABELS: Record<CatalogueSection, string> = {
-  "study-notes": "Study Notes",
-  "previous-year-questions": "Previous-Year Questions",
+  "short-notes": "Short Notes",
+  "detailed-notes": "Detailed Notes",
+  "previous-year-questions": "Previous Year Questions",
   "solved-papers": "Solved Papers",
   "one-page-notes": "One-Page Revision Notes",
   "formula-sheets": "Formula Sheets",
-  "key-concepts": "Key Concepts",
   "important-questions": "Important Questions",
-  "lab-manuals": "Lab Manuals / Practicals",
   syllabus: "Syllabus",
+  "lab-manuals": "Lab Manuals & Practicals",
+  assignments: "Assignments",
   other: "Other Resources",
 };
+
+/** One-line explanation shown under each category card. */
+export const SECTION_BLURBS: Record<CatalogueSection, string> = {
+  "short-notes": "Condensed unit-wise notes for quick reading before class.",
+  "detailed-notes": "Full-syllabus typed notes covering every topic in depth.",
+  "previous-year-questions": "University papers from past end-semester exams.",
+  "solved-papers": "Past papers with worked solutions.",
+  "one-page-notes": "A single page that condenses the whole unit.",
+  "formula-sheets": "Every formula, symbol meaning and condition of use.",
+  "important-questions": "Repeatedly asked questions and question banks.",
+  syllabus: "Official scheme and unit-wise topic list.",
+  "lab-manuals": "Lab manuals, experiment lists and practical files.",
+  assignments: "Solved and unsolved assignments.",
+  other: "Anything else that belongs to this subject.",
+};
+
+/** Categories that are always offered on a subject page, in order. */
+export const CATALOGUE_CATEGORIES: CatalogueSection[] = SECTION_ORDER;
+
+export function isCatalogueSection(value: string): value is CatalogueSection {
+  return (SECTION_ORDER as string[]).includes(value);
+}
+
+export function categoryHref(subjectSlug: string, section: CatalogueSection): string {
+  return `/subjects/${subjectSlug}/${section}`;
+}
 
 export type CatalogueItem = {
   id: string;
@@ -109,12 +142,27 @@ export type SubjectCatalogue = {
   subjectLevel: CatalogueItem[];
 };
 
+/** A category card on the subject dashboard. */
+export type CatalogueCategorySummary = {
+  section: CatalogueSection;
+  label: string;
+  blurb: string;
+  itemCount: number;
+  unitCount: number;
+  /** Units that actually hold a file of this category, ascending. */
+  units: number[];
+  /** True for the ten named student-facing categories. */
+  primary: boolean;
+};
+
 const NOTE_CATEGORIES = new Set([
   "digital-notes",
   "handwritten-notes",
   "toppers-notes",
   "unit-wise-notes",
   "notes",
+  "short-notes",
+  "revision-notes",
 ]);
 
 const IMPORTANT_CATEGORIES = new Set(["important-questions", "question-bank", "quantum"]);
@@ -128,19 +176,22 @@ function sectionForResource(categorySlug: string, groupSlug: string): CatalogueS
   }
   if (groupSlug === "syllabus") return "syllabus";
   if (groupSlug === "practical") return "lab-manuals";
-  if (slug.includes("one-page") || slug.includes("revision")) return "one-page-notes";
+  if (slug.includes("one-page")) return "one-page-notes";
   if (slug.includes("formula")) return "formula-sheets";
-  if (slug.includes("key-concept")) return "key-concepts";
+  if (slug.includes("key-concept")) return "short-notes";
   if (IMPORTANT_CATEGORIES.has(slug)) return "important-questions";
-  if (NOTE_CATEGORIES.has(slug)) return "study-notes";
-  if (slug.includes("assignment")) return "other";
+  if (slug.includes("assignment")) return "assignments";
+  if (slug.includes("detailed") || slug === "digital-notes") return "detailed-notes";
+  if (slug.includes("revision")) return "one-page-notes";
+  if (NOTE_CATEGORIES.has(slug)) return "short-notes";
   return "other";
 }
 
 function sectionForSheet(kind: string): CatalogueSection {
   if (kind === "one-page-notes") return "one-page-notes";
   if (kind === "formula-sheet") return "formula-sheets";
-  return "key-concepts";
+  // Key-concept sheets are condensed concept notes, not question banks.
+  return "short-notes";
 }
 
 function originLabel(origin: string): string {
@@ -197,8 +248,8 @@ export async function listUnits(subjectId: string): Promise<CatalogueUnit[]> {
 /**
  * Every visible item for one subject, from both stores.
  *
- * Deliberately one function: the subject page, the unit page and the public API
- * all call it, so they cannot drift apart again.
+ * Deliberately one function: the subject page, the category page, the unit page
+ * and the public API all call it, so they cannot drift apart again.
  */
 export async function listCatalogueItems(subjectId: string, subjectCode: string | null, subjectName: string): Promise<CatalogueItem[]> {
   const resourceRows = await all<{
@@ -391,6 +442,181 @@ export async function getUnitCatalogue(slug: string, unitNo: number) {
     unitItems,
     subjectLevel: catalogue.subjectLevel,
     sections: groupSections([...unitItems, ...catalogue.subjectLevel]),
+  };
+}
+
+/**
+ * Category summaries for the subject dashboard: all ten student-facing
+ * categories are always offered, with counts and the units that hold files.
+ */
+export function summarizeCategories(catalogue: SubjectCatalogue): CatalogueCategorySummary[] {
+  return CATALOGUE_CATEGORIES.map((section) => {
+    const items = catalogue.items.filter((item) => item.section === section);
+    const units = [...new Set(items.map((item) => item.unitNo).filter((n): n is number => Boolean(n)))].sort(
+      (a, b) => a - b,
+    );
+    return {
+      section,
+      label: SECTION_LABELS[section],
+      blurb: SECTION_BLURBS[section],
+      itemCount: items.length,
+      unitCount: units.length,
+      units,
+      primary: section !== "other",
+    };
+  });
+}
+
+/** Category page: one subject's section, with units for that section only. */
+export async function getCategoryCatalogue(slug: string, section: CatalogueSection) {
+  const catalogue = await getSubjectCatalogue(slug);
+  if (!catalogue) return null;
+
+  const items = catalogue.items.filter((item) => item.section === section);
+  const unitNumbers = [
+    ...new Set(items.map((item) => item.unitNo).filter((n): n is number => Boolean(n))),
+  ].sort((a, b) => a - b);
+
+  const units = unitNumbers.map((unitNo) => {
+    const known = catalogue.units.find((entry) => entry.unitNo === unitNo);
+    const unitItems = items.filter((item) => item.unitNo === unitNo);
+    return {
+      unitNo,
+      title: known?.title ?? unitItems.find((item) => item.unitTitle)?.unitTitle ?? null,
+      itemCount: unitItems.length,
+    };
+  });
+
+  // Units that exist in the scheme but have no file in this category are still
+  // listed, so a student can see what is missing instead of guessing.
+  const emptyUnits = catalogue.units
+    .filter((unit) => !unitNumbers.includes(unit.unitNo))
+    .map((unit) => ({ unitNo: unit.unitNo, title: unit.title, itemCount: 0 }));
+
+  return {
+    subject: catalogue.subject,
+    section,
+    label: SECTION_LABELS[section],
+    blurb: SECTION_BLURBS[section],
+    units: [...units, ...emptyUnits].sort((a, b) => a.unitNo - b.unitNo),
+    items,
+    unitItems: items.filter((item) => item.unitNo !== null),
+    subjectLevel: items.filter((item) => item.unitNo === null),
+    categories: summarizeCategories(catalogue),
+  };
+}
+
+/** Unit page inside a category: only this category's files for this unit. */
+export async function getCategoryUnitCatalogue(slug: string, section: CatalogueSection, unitNo: number) {
+  const category = await getCategoryCatalogue(slug, section);
+  if (!category) return null;
+
+  const unit = category.units.find((entry) => entry.unitNo === unitNo) ?? null;
+  const unitItems = category.items.filter((item) => item.unitNo === unitNo);
+  if (!unit && unitItems.length === 0) return null;
+
+  return {
+    subject: category.subject,
+    section: category.section,
+    label: category.label,
+    blurb: category.blurb,
+    categories: category.categories,
+    units: category.units,
+    unit: unit ?? { unitNo, title: null, itemCount: unitItems.length },
+    unitItems,
+    subjectLevel: category.subjectLevel,
+  };
+}
+
+/**
+ * OKNotes self-made sheets across every subject.
+ *
+ * The global Notes and Resources pages list collected files from `resources`;
+ * without this feed the ~100 generated PDFs would only be reachable by first
+ * choosing the right subject, branch and semester.
+ */
+export async function listSelfMadeSheets(
+  options: { q?: string; sections?: CatalogueSection[]; page?: number; pageSize?: number } = {},
+): Promise<{ items: CatalogueItem[]; total: number; page: number; pages: number }> {
+  const q = (options.q ?? "").trim();
+  const pageSize = Math.min(Math.max(options.pageSize ?? 9, 1), 48);
+  const page = Math.max(options.page ?? 1, 1);
+
+  const clauses = ["s.status = 'published'"];
+  const params: unknown[] = [];
+  if (q) {
+    const like = `%${q}%`;
+    clauses.push("(rs.title LIKE ? OR s.name LIKE ? OR IFNULL(s.code,'') LIKE ? OR IFNULL(rs.unit_title,'') LIKE ?)");
+    params.push(like, like, like, like);
+  }
+
+  const rows = await all<{
+    id: string;
+    kind: string;
+    title: string;
+    unitNo: number;
+    unitTitle: string | null;
+    sizeBytes: number;
+    origin: string;
+    verification: string;
+    generatedAt: string;
+    subjectId: string;
+    subjectName: string;
+    subjectCode: string | null;
+  }>(
+    `SELECT rs.id, rs.kind, rs.title, rs.unit_no AS unitNo, rs.unit_title AS unitTitle,
+            rs.size_bytes AS sizeBytes, rs.content_origin AS origin,
+            rs.verification_status AS verification, rs.generated_at AS generatedAt,
+            s.id AS subjectId, s.name AS subjectName, s.code AS subjectCode
+       FROM revision_sheets rs
+       JOIN subjects s ON s.id = rs.subject_id
+      WHERE ${clauses.join(" AND ")}
+      ORDER BY rs.generated_at DESC, s.code, rs.unit_no`,
+    params,
+  );
+
+  const sectionFilter = options.sections?.length ? new Set(options.sections) : null;
+  const items: CatalogueItem[] = rows
+    .map((row) => {
+      const section = sectionForSheet(row.kind);
+      return {
+        id: row.id,
+        title: row.title,
+        source: "revision-sheet" as const,
+        section,
+        sectionLabel: SECTION_LABELS[section],
+        typeLabel:
+          row.kind === "one-page-notes"
+            ? "One-page notes"
+            : row.kind === "formula-sheet"
+              ? "Formula sheet"
+              : "Key-concept sheet",
+        unitNo: Number(row.unitNo),
+        unitTitle: row.unitTitle,
+        subjectId: row.subjectId,
+        subjectCode: row.subjectCode,
+        subjectName: row.subjectName,
+        origin: row.origin,
+        originLabel: originLabel(row.origin),
+        verification: row.verification,
+        sizeBytes: Number(row.sizeBytes ?? 0),
+        session: null,
+        updatedAt: String(row.generatedAt),
+        fileName: null,
+        openHref: null,
+        previewHref: `/api/revision/${row.id}?preview=1`,
+        downloadHref: `/api/revision/${row.id}`,
+      } satisfies CatalogueItem;
+    })
+    .filter((item) => !sectionFilter || sectionFilter.has(item.section));
+
+  const total = items.length;
+  const start = (page - 1) * pageSize;
+  return {
+    items: items.slice(start, start + pageSize),
+    total,
+    page,
+    pages: Math.max(1, Math.ceil(total / pageSize)),
   };
 }
 

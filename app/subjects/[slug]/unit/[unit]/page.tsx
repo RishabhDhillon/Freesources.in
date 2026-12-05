@@ -23,7 +23,7 @@ function verificationLabel(value: string): string {
 }
 
 function UnitItem({ item }: { item: CatalogueItem }) {
-  const Icon = item.section === "formula-sheets" || item.section === "key-concepts" ? Sigma : FileText;
+  const Icon = item.section === "formula-sheets" ? Sigma : FileText;
   return (
     <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">

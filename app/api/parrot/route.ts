@@ -58,10 +58,10 @@ type LibraryItem = {
 };
 
 const MODE_SECTIONS: Record<string, string[]> = {
-  notes: ["study-notes", "one-page-notes"],
-  explain: ["study-notes", "one-page-notes"],
-  revision: ["one-page-notes", "formula-sheets", "key-concepts"],
-  formula: ["formula-sheets", "key-concepts"],
+  notes: ["short-notes", "detailed-notes", "one-page-notes"],
+  explain: ["short-notes", "detailed-notes", "one-page-notes"],
+  revision: ["one-page-notes", "formula-sheets", "short-notes"],
+  formula: ["formula-sheets", "short-notes"],
   pyq: ["previous-year-questions", "solved-papers", "important-questions"],
 };
 
