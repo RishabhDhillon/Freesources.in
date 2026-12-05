@@ -6,6 +6,7 @@ import { webSearch } from "@/lib/acquisition/providers";
 import { buildParrotPdf } from "@/lib/parrot-pdf";
 import { publishCatalogPdf } from "@/lib/catalogue-publish";
 import { findSubjectInText, getSubjectCatalogue, type CatalogueItem } from "@/lib/catalogue";
+import { resolveParrotPage, type ParrotPageContext } from "@/lib/parrot-context";
 
 export const runtime = "nodejs";
 
@@ -24,6 +25,9 @@ type TutorPayload = {
   course?: string | null;
   branch?: string | null;
   semester?: string | null;
+  /** The route the student is actually on, sent by the client on every turn. */
+  page?: string | null;
+  page_title?: string | null;
 };
 
 type ApiReply = {
@@ -34,7 +38,7 @@ type ApiReply = {
   explanation?: string;
   correct?: boolean;
   pdfKey?: string | null;
-  videos?: { title: string; url: string; videoId: string | null; thumbnail: string | null; snippet: string | null }[];
+  videos?: RecommendedVideo[];
   intent?: string;
   library?: LibraryItem[];
   publication?: {
@@ -124,14 +128,108 @@ Behaviour rules:
 - Keep mathematical expressions in plain text that renders cleanly (use ^ for powers, sqrt() etc.) and avoid broken symbols.
 - Prefer concise, high-density academic prose over long generic summaries.`;
 
-function contextLine(p: TutorPayload): string {
+function contextLine(p: TutorPayload, page: ParrotPageContext | null): string {
   const parts: string[] = [];
   if (p.university) parts.push(`University: ${p.university}`);
   if (p.course) parts.push(`Course: ${p.course}`);
   if (p.branch) parts.push(`Branch: ${p.branch}`);
   if (p.semester) parts.push(`Semester: ${p.semester}`);
   if (p.focus_topic) parts.push(`Focus topic: ${p.focus_topic}`);
-  return parts.length ? `Student context: ${parts.join(" | ")}.` : "";
+  const line = parts.length ? `Student context: ${parts.join(" | ")}.` : "";
+  // Verified page facts come from the catalogue, not from the model guessing.
+  return [line, page?.line ?? ""].filter(Boolean).join(" ");
+}
+
+type RecommendedVideo = {
+  title: string;
+  url: string;
+  videoId: string;
+  thumbnail: string | null;
+  snippet: string | null;
+  author: string | null;
+};
+
+const YOUTUBE_ID = /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/)([A-Za-z0-9_-]{11})/;
+
+/**
+ * Confirms a video really exists and is embeddable, through YouTube's public
+ * oEmbed endpoint, and takes the title and channel from YouTube itself.
+ *
+ * Search results were previously trusted directly: a stale or unrelated URL
+ * still produced a card with a plausible title and a fabricated thumbnail path.
+ * Now a candidate is shown only after YouTube returns its own metadata, and no
+ * duration, view count or rating is ever produced — oEmbed does not provide
+ * them, so inventing them would be fabrication.
+ */
+async function verifyVideo(videoId: string): Promise<RecommendedVideo | null> {
+  const endpoint = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+    `https://www.youtube.com/watch?v=${videoId}`,
+  )}&format=json`;
+  try {
+    const response = await fetch(endpoint, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { title?: string; author_name?: string; thumbnail_url?: string };
+    if (!data.title) return null;
+    return {
+      title: data.title,
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+      videoId,
+      thumbnail: data.thumbnail_url ?? null,
+      snippet: null,
+      author: data.author_name ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Bounded-concurrency verification so one slow lookup cannot stall the rest. */
+async function verifyAll(ids: string[]): Promise<RecommendedVideo[]> {
+  const out: RecommendedVideo[] = [];
+  for (let index = 0; index < ids.length; index += 4) {
+    const slice = ids.slice(index, index + 4);
+    const checked = await Promise.all(slice.map(verifyVideo));
+    for (const video of checked) if (video) out.push(video);
+    if (out.length >= 6) break;
+  }
+  return out.slice(0, 6);
+}
+
+export async function recommendVerifiedVideos(query: string): Promise<RecommendedVideo[]> {
+  const ids: string[] = [];
+  let searchError: unknown = null;
+
+  for (const searchQuery of [`site:youtube.com ${query}`, `${query} lecture youtube`]) {
+    try {
+      const results = await webSearch(searchQuery, { count: 10 });
+      for (const result of results) {
+        const match = result.url.match(YOUTUBE_ID);
+        if (match && !ids.includes(match[1])) ids.push(match[1]);
+      }
+    } catch (error) {
+      searchError = error;
+    }
+    if (ids.length >= 12) break;
+  }
+
+  // No candidates at all is a provider problem worth surfacing, not an empty list
+  // that looks like "the web has no videos".
+  if (ids.length === 0) {
+    if (searchError) throw searchError;
+    return [];
+  }
+
+  const verified = await verifyAll(ids);
+  const seen = new Set<string>();
+  return verified.filter((video) => {
+    const key = video.title.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export async function POST(request: Request) {
@@ -160,6 +258,8 @@ export async function POST(request: Request) {
     if (!message) return fail("A message is required.", 400);
     const mode: Mode = (payload.mode as Mode) || "explain";
     const topic = typeof payload.focus_topic === "string" ? payload.focus_topic.trim() : "";
+    // Resolved from the real route against the catalogue; never guessed.
+    const pageContext = await resolveParrotPage(payload.page, payload.page_title);
 
     if (!configured()) {
       return NextResponse.json(
@@ -175,7 +275,7 @@ export async function POST(request: Request) {
           temperature: 0.4,
           messages: [
             { role: "system", content: `${TUTOR_SYSTEM}\n\nGenerate ONE multiple-choice quiz question aligned to the student's syllabus. Return JSON only: {"text": short intro, "question": {"id": unique string, "type": "multiple_choice", "stem": question text, "options": [4 option strings]}}. Do not reveal the correct answer.` },
-            { role: "user", content: `${contextLine(payload)}\n${message}` },
+            { role: "user", content: `${contextLine(payload, pageContext)}\n${message}` },
           ],
         });
         let parsed: { text?: string; question?: ApiReply["question"] } = {};
@@ -192,7 +292,7 @@ export async function POST(request: Request) {
           temperature: 0.3,
           messages: [
             { role: "system", content: `${TUTOR_SYSTEM}\n\nCreate a focused revision/study plan. Return JSON only: {"text": short intro, "plan": {"items": [{"title": string, "detail": string}, ...]}} with 4-7 items.` },
-            { role: "user", content: `${contextLine(payload)}\n${message}` },
+            { role: "user", content: `${contextLine(payload, pageContext)}\n${message}` },
           ],
         });
         let parsed: { text?: string; plan?: { items?: { title: string; detail: string }[] } } = {};
@@ -205,7 +305,9 @@ export async function POST(request: Request) {
 
       // The library comes first: if the subject already has the PDF the student
       // is asking for, offer it instead of generating and storing a duplicate.
-      const matchedSubject = await findSubjectInText(`${topic} ${message}`);
+      // Text first (the student may name another subject), then the page they
+      // are on, so "explain this unit" works without repeating the subject.
+      const matchedSubject = (await findSubjectInText(`${topic} ${message}`)) ?? pageContext.subject ?? undefined;
       let library: LibraryItem[] = [];
       let catalogueSubjectSlug: string | null = null;
       let catalogueUnitNo: number | null = null;
@@ -218,7 +320,7 @@ export async function POST(request: Request) {
             .filter((item) => wanted.includes(item.section))
             .slice(0, 8)
             .map(toLibraryItem);
-          const inferred = inferUnitNo(`${topic} ${message}`);
+          const inferred = inferUnitNo(`${topic} ${message}`) ?? pageContext.unitNo ?? null;
           if (inferred && catalogue.units.some((unit) => unit.unitNo === inferred)) catalogueUnitNo = inferred;
         }
       }
@@ -227,7 +329,7 @@ export async function POST(request: Request) {
         temperature: 0.3,
         messages: [
           { role: "system", content: `${TUTOR_SYSTEM}\n\nThe student's request type: ${intent}. Produce a thorough, syllabus-aligned response in clean Markdown with headings. For notes requests include all required sections (syllabus id, unit-wise structure, definitions, algorithms/pseudocode, examples, complexity tables, exam concepts, likely question formats labelled as practice, summary, revision checklist). For formula requests produce a formula sheet. For PYQ practice, distinguish actual vs generated. Keep it dense and exam-focused.` },
-          { role: "user", content: `${contextLine(payload)}\n${message}` },
+          { role: "user", content: `${contextLine(payload, pageContext)}\n${message}` },
         ],
       });
       const text = result.content || "I could not find an answer for that.";
@@ -241,7 +343,7 @@ export async function POST(request: Request) {
           const title = topic ? `${topic} — ${MODE_TITLE[mode] ?? "Study Notes"}` : `${matchedSubject?.name ?? "Study Notes"} — ${MODE_TITLE[mode] ?? "Study Notes"}`;
           const pdfBytes = await buildParrotPdf({
             title,
-            subtitle: contextLine(payload) || undefined,
+            subtitle: contextLine(payload, pageContext) || undefined,
             body: text,
           });
           const bytes = Buffer.from(pdfBytes);
@@ -323,21 +425,7 @@ export async function POST(request: Request) {
     const message = typeof payload.message === "string" ? payload.message.trim() : "";
     if (!message) return fail("A query is required.", 400);
     try {
-      const results = await webSearch(`site:youtube.com ${message}`, { count: 8 });
-      const videos = results
-        .map((r) => {
-          const url = r.url;
-          const m = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{11})/);
-          const videoId = m ? m[1] : null;
-          return {
-            title: r.title || "YouTube video",
-            url,
-            videoId,
-            thumbnail: videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : null,
-            snippet: r.snippet,
-          };
-        })
-        .filter((v) => v.videoId);
+      const videos = await recommendVerifiedVideos(message);
       return NextResponse.json({ videos, demo_mode: false } as ApiReply, { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       return fail(error instanceof Error ? error.message : "Video search failed.", 502);

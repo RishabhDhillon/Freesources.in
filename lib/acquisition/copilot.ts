@@ -559,10 +559,15 @@ async function executeMutation(tool: string, input: Record<string, unknown>, use
 }
 
 export async function conversationMessages(conversationId: string): Promise<ChatMessage[]> {
-  const rows = await all<{ role: string; content: string; tool_calls: string | null }>(
-    "SELECT role, content, tool_calls FROM copilot_messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 40",
-    [conversationId],
-  );
+  // The NEWEST 40, then restored to chronological order. Ordering ascending
+  // with LIMIT 40 kept the first 20 exchanges forever, so a long conversation
+  // silently stopped sending the copilot its own recent context.
+  const rows = (
+    await all<{ role: string; content: string; tool_calls: string | null }>(
+      "SELECT role, content, tool_calls FROM copilot_messages WHERE conversation_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 40",
+      [conversationId],
+    )
+  ).reverse();
   return rows
     .filter((row) => ["user", "assistant", "system"].includes(row.role))
     .map((row) =>

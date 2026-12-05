@@ -3,7 +3,7 @@ import { ArrowRight, ClipboardList } from "lucide-react";
 
 import ConfirmForm from "@/components/admin/confirm-form";
 import { KIND_LABELS } from "@/lib/acquisition/commands";
-import { coverageSummary, recommendNextJob, subjectCoverageAll } from "@/lib/acquisition/coverage";
+import { categoryCoverage, coverageSummary, recommendNextJob, subjectCoverageAll } from "@/lib/acquisition/coverage";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +17,7 @@ export default async function CoveragePage({
   const rows = await subjectCoverageAll(Number.isFinite(semesterFilter) ? semesterFilter : null);
   const summary = await coverageSummary(Number.isFinite(semesterFilter) ? semesterFilter : null);
   const next = await recommendNextJob(Number.isFinite(semesterFilter) ? semesterFilter : null);
+  const categories = await categoryCoverage(Number.isFinite(semesterFilter) ? semesterFilter : null);
 
   const cards: [string, number][] = [
     ["Subjects tracked", summary.subjects],
@@ -68,6 +69,24 @@ export default async function CoveragePage({
           </div>
         ))}
       </div>
+
+      {categories.length > 0 && (
+        <section className="card p-5">
+          <h2 className="text-sm font-semibold">Catalogue coverage by category</h2>
+          <p className="mt-1 text-xs text-muted">
+            Published, non-sample files per resource category. A category that is absent here has no files at all.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {categories.map((row) => (
+              <div key={row.category} className="rounded-lg border border-line bg-paper px-3 py-2">
+                <p className="text-[0.62rem] uppercase tracking-wide text-muted">{row.label}</p>
+                <p className="font-display text-lg leading-tight">{row.items}</p>
+                <p className="text-[0.62rem] text-muted">in {row.subjects} subject(s)</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="card p-5">
         <div className="flex items-start gap-2">

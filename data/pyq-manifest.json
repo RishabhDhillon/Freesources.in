@@ -1,0 +1,62 @@
+{
+  "generatedAt": "2026-12-05",
+  "university": "AKTU (Dr. A.P.J. Abdul Kalam Technical University)",
+  "programme": "B.Tech CSE, Semester 3",
+  "notes": "Every entry was downloaded from the listed source, then required to print its own subject code, exam session and AKTU theory-examination header before publication. Scanned papers with no text layer are recorded as rejected-unverifiable instead of being published.",
+  "papers": [
+    {
+      "file": "storage/pyq/bcs301-safa-2024-25.pdf",
+      "code": "BCS301",
+      "subjectSlug": "aktu-btech-cse-sem3-data-structures",
+      "session": "2024-25",
+      "title": "AKTU BCS301 Data Structure — Previous Year Paper 2024-25",
+      "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2024-25/semester-3/bcs301-data-structure.pdf",
+      "contributor": "safatechhub.in",
+      "description": "End-semester theory paper, B.Tech Semester III, 2024-25, printed subject code BCS301. Source: https://safatechhub.in/pdfs/btech-pyq/2024-25/semester-3/bcs301-data-structure.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcs301-safa-2025-26.pdf",
+      "code": "BCS301",
+      "subjectSlug": "aktu-btech-cse-sem3-data-structures",
+      "session": "2025-26",
+      "title": "AKTU BCS301 Data Structure — Previous Year Paper 2025-26",
+      "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2025-26/semester-3/bcs301-data-structure.pdf",
+      "contributor": "safatechhub.in",
+      "description": "End-semester theory paper, B.Tech Semester III, 2025-26, printed subject code BCS301. Source: https://safatechhub.in/pdfs/btech-pyq/2025-26/semester-3/bcs301-data-structure.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcs302-safa-2024-25.pdf",
+      "code": "BCS302",
+      "subjectSlug": "bcs302-aktu-btech-cse-sem3",
+      "session": "2024-25",
+      "title": "AKTU BCS302 Computer Organization and Architecture — Previous Year Paper 2024-25",
+      "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2024-25/semester-3/bcs302-computer-organization-and-architecture.pdf",
+      "contributor": "safatechhub.in",
+      "description": "End-semester theory paper, B.Tech Semester III, 2024-25, printed subject code BCS302. Source: https://safatechhub.in/pdfs/btech-pyq/2024-25/semester-3/bcs302-computer-organization-and-architecture.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcs303-safa-2024-25.pdf",
+      "code": "BCS303",
+      "subjectSlug": "bcs303-aktu-btech-cse-sem3",
+      "session": "2024-25",
+      "title": "AKTU BCS303 Discrete Structures and Theory of Logic — Previous Year Paper 2024-25",
+      "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2024-25/semester-3/bcs303-discrete-structures-theory-of-logic.pdf",
+      "contributor": "safatechhub.in",
+      "description": "End-semester theory paper, B.Tech Semester III, 2024-25, printed subject code BCS303. Source: https://safatechhub.in/pdfs/btech-pyq/2024-25/semester-3/bcs303-discrete-structures-theory-of-logic.pdf — acquired 2026-12-05, verified against the printed header."
+    }
+  ],
+  "rejected": [
+    {
+      "file": "storage/pyq/bcs301-aktuonline-2023-24.pdf",
+      "code": "BCS301",
+      "session": "2023-24",
+      "reason": "Scanned pages with no text layer; subject code and session cannot be verified from the file itself, so it is not published."
+    },
+    {
+      "file": "storage/pyq/bcs302-aktuonline-2023-24.pdf",
+      "code": "BCS302",
+      "session": "2023-24",
+      "reason": "Scanned pages with no text layer; subject code and session cannot be verified from the file itself, so it is not published."
+    }
+  ]
+}

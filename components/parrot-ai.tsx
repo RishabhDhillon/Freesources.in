@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bird, Loader2, Send, X } from "lucide-react";
 
@@ -42,7 +43,7 @@ type Turn = {
   pdfKey?: string | null;
   library?: LibraryItem[];
   publication?: Publication | null;
-  videos?: { title: string; url: string; videoId: string | null; thumbnail: string | null; snippet: string | null }[];
+  videos?: { title: string; url: string; videoId: string | null; thumbnail: string | null; snippet: string | null; author?: string | null }[];
 };
 
 type ApiReply = {
@@ -55,7 +56,7 @@ type ApiReply = {
   pdfKey?: string | null;
   library?: LibraryItem[];
   publication?: Publication | null;
-  videos?: { title: string; url: string; videoId: string | null; thumbnail: string | null; snippet: string | null }[];
+  videos?: { title: string; url: string; videoId: string | null; thumbnail: string | null; snippet: string | null; author?: string | null }[];
 };
 
 const QUICK_ACTIONS: { label: string; mode: Mode }[] = [
@@ -77,6 +78,9 @@ function sessionId(): string {
 }
 
 export default function ParrotAI() {
+  // The real route, re-read on every navigation, so a turn asked from a unit
+  // page carries that page's subject, category and unit to the server.
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [topic, setTopic] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -127,6 +131,8 @@ export default function ParrotAI() {
               focus_topic: topic || null,
               resource_id: null,
               asked_question_ids: askedIds.current,
+              page: pathname,
+              page_title: typeof document === "undefined" ? null : document.title,
             },
           }),
         });
@@ -155,7 +161,7 @@ export default function ParrotAI() {
         setBusy(false);
       }
     },
-    [busy, topic],
+    [busy, topic, pathname],
   );
 
   const answer = useCallback(
@@ -205,7 +211,10 @@ export default function ParrotAI() {
         const response = await fetch("/api/parrot", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "videos", payload: { message: query, focus_topic: topic || null } }),
+          body: JSON.stringify({
+            action: "videos",
+            payload: { message: query, focus_topic: topic || null, page: pathname },
+          }),
         });
         const data = (await response.json().catch(() => ({}))) as ApiReply & { error?: string };
         if (!response.ok) throw new Error(data.error || `Tutor responded ${response.status}`);
@@ -224,7 +233,7 @@ export default function ParrotAI() {
         setBusy(false);
       }
     },
-    [busy, topic],
+    [busy, topic, pathname],
   );
 
   function submit(event: React.FormEvent) {
@@ -427,6 +436,7 @@ export default function ParrotAI() {
                           )}
                           <div className="min-w-0">
                             <p className="line-clamp-2 font-medium">{v.title}</p>
+                            {v.author && <p className="mt-0.5 truncate text-[0.62rem] text-muted">{v.author}</p>}
                             {v.snippet && <p className="mt-0.5 line-clamp-2 text-[0.66rem] text-muted">{v.snippet}</p>}
                           </div>
                         </a>
