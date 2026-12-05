@@ -30,7 +30,11 @@ export default async function SubjectPage({ params }: { params: Promise<{ slug: 
   if (!data) notFound();
 
   const { subject, units, items } = data;
-  const categories = summarizeCategories(data);
+  // The ten student-facing categories are always offered; "Other" is only a
+  // catch-all and appears only when something is actually filed there.
+  const categories = summarizeCategories(data).filter(
+    (category) => category.section !== "other" || category.itemCount > 0,
+  );
   const filled = categories.filter((category) => category.itemCount > 0);
   const contributeHref = `/contribute?university=${subject.universitySlug}&programme=${subject.programmeSlug}${
     subject.branchSlug ? `&branch=${subject.branchSlug}` : ""
