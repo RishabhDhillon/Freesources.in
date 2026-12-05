@@ -130,8 +130,12 @@ export default async function CategoryUnitPage({
 
         {items.length === 0 ? (
           <EmptyState
-            title={`No ${label.toLowerCase()} for ${showingAll ? "this subject" : `unit ${parsed}`} yet`}
-            description="Nothing has been published here yet. Try another unit or category, or request this exact material."
+            title={`No ${label.toLowerCase()} filed under ${showingAll ? "this subject" : `unit ${parsed}`} yet`}
+            description={
+              data.subjectLevel.length > 0
+                ? `Nothing is filed against this unit in ${label.toLowerCase()}. The whole-subject files below are the closest match, or try another category.`
+                : "Nothing has been published here yet. Try another unit or category, or request this exact material."
+            }
             actionHref={`/request?subject=${encodeURIComponent(subject.name)}&code=${encodeURIComponent(
               subject.code ?? "",
             )}${showingAll ? "" : `&unit=${parsed}`}`}
@@ -150,14 +154,24 @@ export default async function CategoryUnitPage({
         )}
 
         {data.subjectLevel.length > 0 && !showingAll && (
-          <p className="rounded-lg border border-line bg-surface px-4 py-3 text-[0.72rem] text-muted">
-            {data.subjectLevel.length} {label.toLowerCase()} file(s) cover the whole subject rather than a single unit.
-            They are listed on the{" "}
-            <Link href={`/subjects/${subject.slug}/${category}/all`} className="text-primary hover:underline">
-              all-units page
-            </Link>
-            .
-          </p>
+          <section>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="text-lg">Applies to the whole subject</h2>
+                <p className="mt-0.5 text-[0.72rem] text-muted">
+                  These {label.toLowerCase()} files are not tied to a single unit, so they are relevant to this unit too.
+                </p>
+              </div>
+              <Link href={`/subjects/${subject.slug}/${category}/all`} className="btn btn-ghost btn-sm">
+                All {label.toLowerCase()}
+              </Link>
+            </div>
+            <ul className="mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+              {data.subjectLevel.map((item) => (
+                <CatalogueItemCard key={`${item.source}-${item.id}`} item={item} variant="row" />
+              ))}
+            </ul>
+          </section>
         )}
       </div>
     </>
