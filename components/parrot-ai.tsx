@@ -2,7 +2,10 @@
 
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bird, Loader2, Send, X } from "lucide-react";
+import { Bird, Loader2, Mic, MicOff, Send, Volume2, VolumeX, X } from "lucide-react";
+
+import Markdown from "@/components/markdown";
+import { speakableText } from "@/lib/chat-format";
 
 type Mode = "explain" | "quiz" | "plan";
 
@@ -34,6 +37,15 @@ type Publication = {
   reason: string;
 };
 
+type Video = {
+  title: string;
+  url: string;
+  videoId: string | null;
+  thumbnail: string | null;
+  snippet: string | null;
+  author?: string | null;
+};
+
 type Turn = {
   role: "parrot" | "student";
   text: string;
@@ -43,10 +55,13 @@ type Turn = {
   pdfKey?: string | null;
   library?: LibraryItem[];
   publication?: Publication | null;
-  videos?: { title: string; url: string; videoId: string | null; thumbnail: string | null; snippet: string | null; author?: string | null }[];
+  videos?: Video[];
 };
 
+type Usage = { remaining: number; limit: number; requests: number; charged: boolean };
+
 type ApiReply = {
+  usage?: Usage;
   text?: string;
   demo_mode?: boolean;
   question?: Question | null;
@@ -56,15 +71,39 @@ type ApiReply = {
   pdfKey?: string | null;
   library?: LibraryItem[];
   publication?: Publication | null;
-  videos?: { title: string; url: string; videoId: string | null; thumbnail: string | null; snippet: string | null; author?: string | null }[];
+  videos?: Video[];
 };
 
-const QUICK_ACTIONS: { label: string; mode: Mode }[] = [
-  { label: "Explain", mode: "explain" },
-  { label: "Notes", mode: "explain" },
-  { label: "Quiz me", mode: "quiz" },
-  { label: "Revision plan", mode: "plan" },
+const QUICK_ACTIONS: { label: string; message: (subject: string) => string; mode: Mode }[] = [
+  { label: "Explain", message: (subject) => `Explain ${subject}`, mode: "explain" },
+  { label: "Notes", message: (subject) => `Provide quick notes for ${subject}`, mode: "explain" },
+  { label: "Quiz me", message: (subject) => `Quiz me on ${subject}`, mode: "quiz" },
+  { label: "Videos", message: (subject) => `Recommend videos for ${subject}`, mode: "explain" },
+  { label: "Revision plan", message: (subject) => `Create a revision plan for ${subject}`, mode: "plan" },
 ];
+
+/** Minimal shapes for the Web Speech API, which is not in TypeScript's DOM lib. */
+type SpeechResult = { isFinal: boolean; 0: { transcript: string } };
+type SpeechEvent = { resultIndex: number; results: { length: number } & Record<number, SpeechResult> };
+type Recognition = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start: () => void;
+  stop: () => void;
+  onresult: ((event: SpeechEvent) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+};
+
+function recognitionFactory(): (new () => Recognition) | null {
+  if (typeof window === "undefined") return null;
+  const api = window as unknown as {
+    SpeechRecognition?: new () => Recognition;
+    webkitSpeechRecognition?: new () => Recognition;
+  };
+  return api.SpeechRecognition ?? api.webkitSpeechRecognition ?? null;
+}
 
 function sessionId(): string {
   if (typeof window === "undefined") return "free-resources";
@@ -88,9 +127,15 @@ export default function ParrotAI() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pendingQuestion, setPendingQuestion] = useState<Question | null>(null);
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(true);
+  const [usage, setUsage] = useState<Usage | null>(null);
   const askedIds = useRef<string[]>([]);
   const historyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<Recognition | null>(null);
+  const dictationRef = useRef("");
+  const spokenRef = useRef<number>(-1);
 
   useEffect(() => {
     function handleOpen(event: Event) {
@@ -109,6 +154,30 @@ export default function ParrotAI() {
   useEffect(() => {
     historyRef.current?.scrollTo({ top: historyRef.current.scrollHeight, behavior: "smooth" });
   }, [turns, busy]);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+      if (typeof window !== "undefined") window.speechSynthesis?.cancel();
+    };
+  }, []);
+
+  // Read the newest Parrot reply aloud when voice output is on.
+  useEffect(() => {
+    if (!speaking || typeof window === "undefined" || !window.speechSynthesis) return;
+    const last = turns.length - 1;
+    if (last < 0 || spokenRef.current === last) return;
+    const turn = turns[last];
+    spokenRef.current = last;
+    if (turn.role !== "parrot") return;
+    const text = speakableText(turn.text).slice(0, 1200);
+    if (!text) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "en-IN";
+    utterance.rate = 1;
+    window.speechSynthesis.speak(utterance);
+  }, [turns, speaking]);
 
   const ask = useCallback(
     async (message: string, mode: Mode) => {
@@ -133,10 +202,15 @@ export default function ParrotAI() {
               asked_question_ids: askedIds.current,
               page: pathname,
               page_title: typeof document === "undefined" ? null : document.title,
+              // Text the student highlighted on the page, so "explain this"
+              // refers to what they are actually pointing at.
+              selected_text:
+                typeof window === "undefined" ? null : (window.getSelection()?.toString() ?? "").slice(0, 1500) || null,
             },
           }),
         });
         const data = (await response.json().catch(() => ({}))) as ApiReply & { error?: string };
+        if (data.usage) setUsage(data.usage);
         if (!response.ok) throw new Error(data.error || `Tutor responded ${response.status}`);
 
         setTurns((current) => [
@@ -177,7 +251,7 @@ export default function ParrotAI() {
         const response = await fetch("/api/parrot", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
+          body: JSON.stringify({
             action: "answer",
             payload: { question_id: question.id, answer: value, question },
           }),
@@ -201,41 +275,6 @@ export default function ParrotAI() {
     [busy],
   );
 
-  const loadVideos = useCallback(
-    async (query: string) => {
-      if (busy) return;
-      setBusy(true);
-      setError("");
-      setTurns((current) => [...current, { role: "student", text: `Recommend videos: ${query}` }]);
-      try {
-        const response = await fetch("/api/parrot", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "videos",
-            payload: { message: query, focus_topic: topic || null, page: pathname },
-          }),
-        });
-        const data = (await response.json().catch(() => ({}))) as ApiReply & { error?: string };
-        if (!response.ok) throw new Error(data.error || `Tutor responded ${response.status}`);
-        setTurns((current) => [
-          ...current,
-          {
-            role: "parrot",
-            text: data.videos && data.videos.length ? "Recommended YouTube Videos" : "No verified videos found.",
-            videos: data.videos ?? [],
-            demo: data.demo_mode === true,
-          },
-        ]);
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : "Parrot AI is unavailable.");
-      } finally {
-        setBusy(false);
-      }
-    },
-    [busy, topic, pathname],
-  );
-
   function submit(event: React.FormEvent) {
     event.preventDefault();
     const value = input.trim();
@@ -243,6 +282,45 @@ export default function ParrotAI() {
     setInput("");
     if (pendingQuestion) void answer(pendingQuestion, value);
     else void ask(value, "explain");
+  }
+
+  function toggleDictation() {
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const Ctor = recognitionFactory();
+    if (!Ctor) {
+      setError("This browser does not support voice input. Chrome, Edge and Safari do.");
+      return;
+    }
+    const recognition = new Ctor();
+    recognition.lang = "en-IN";
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    dictationRef.current = input;
+    recognition.onresult = (event) => {
+      let text = "";
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        text += event.results[i][0].transcript;
+      }
+      const merged = `${dictationRef.current} ${text}`.replace(/\s{2,}/g, " ");
+      setInput(merged.trimStart().slice(0, 2000));
+    };
+    recognition.onerror = () => {
+      setListening(false);
+      setError("Voice input stopped. Check the microphone permission and try again.");
+    };
+    recognition.onend = () => setListening(false);
+    recognitionRef.current = recognition;
+    setError("");
+    setListening(true);
+    recognition.start();
+  }
+
+  function toggleSpeech() {
+    if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
+    setSpeaking((current) => !current);
   }
 
   return (
@@ -264,7 +342,7 @@ export default function ParrotAI() {
           id="parrot-panel"
           role="dialog"
           aria-label="Parrot AI study helper"
-          className="fixed bottom-20 right-4 z-50 flex max-h-[min(34rem,calc(100vh-7rem))] w-[calc(100vw-2rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl"
+          className="fixed bottom-20 right-4 z-50 flex max-h-[min(40rem,calc(100vh-7rem))] w-[calc(100vw-2rem)] max-w-md flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl"
         >
           <header className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
             <div className="flex items-center gap-2.5">
@@ -276,57 +354,58 @@ export default function ParrotAI() {
                 <p className="max-w-[14rem] truncate text-[0.68rem] text-muted">
                   {topic ? `Studying: ${topic}` : "General study help"}
                 </p>
+                {usage?.charged && (
+                  <p className="mt-0.5 text-[0.62rem] text-muted" title="Answers left in today's AI allowance for this profile">
+                    AI usage remaining: {usage.remaining} of {usage.limit}
+                  </p>
+                )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              aria-label="Close Parrot AI"
-              className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-ink"
-            >
-              <X size={16} />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={toggleSpeech}
+                aria-label={speaking ? "Turn spoken answers off" : "Turn spoken answers on"}
+                aria-pressed={speaking}
+                className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-ink"
+              >
+                {speaking ? <Volume2 size={16} /> : <VolumeX size={16} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close Parrot AI"
+                className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-ink"
+              >
+                <X size={16} />
+              </button>
+            </div>
           </header>
 
           <div className="flex gap-1.5 overflow-x-auto border-b border-line px-3 py-2">
-            {QUICK_ACTIONS.map((action, i) => {
+            {QUICK_ACTIONS.map((action) => {
               const subject = topic || "data structures";
-              const message =
-                action.label === "Notes"
-                  ? `Provide quick notes for ${subject}`
-                  : action.mode === "explain"
-                    ? `Explain ${subject}`
-                    : action.mode === "quiz"
-                      ? `Quiz me on ${subject}`
-                      : `Create a revision plan for ${subject}`;
               return (
                 <button
-                  key={`${action.label}-${i}`}
+                  key={action.label}
                   type="button"
                   disabled={busy}
-                  onClick={() => void ask(message, action.mode)}
+                  onClick={() => void ask(action.message(subject), action.mode)}
                   className="chip shrink-0 hover:border-primary/40 hover:text-primary disabled:opacity-50"
                 >
                   {action.label}
                 </button>
               );
             })}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void loadVideos(topic || "data structures")}
-              className="chip shrink-0 hover:border-primary/40 hover:text-primary disabled:opacity-50"
-            >
-              Videos
-            </button>
           </div>
 
-          <div ref={historyRef} className="min-h-32 flex-1 space-y-3 overflow-y-auto px-4 py-3">
+          <div ref={historyRef} className="min-h-32 flex-1 space-y-4 overflow-y-auto px-4 py-3">
             {turns.length === 0 && (
               <div className="py-6 text-center">
                 <p className="text-sm font-medium">Ready to study?</p>
-                <p className="mx-auto mt-1 max-w-[17rem] text-xs leading-relaxed text-muted">
-                  Ask a question, get a quiz, or make a quick revision plan.
+                <p className="mx-auto mt-1 max-w-[19rem] text-xs leading-relaxed text-muted">
+                  Ask for an explanation, notes, a quiz, videos or a revision plan. You can also tap
+                  the microphone and speak.
                 </p>
               </div>
             )}
@@ -337,10 +416,14 @@ export default function ParrotAI() {
                   className={
                     turn.role === "student"
                       ? "max-w-[85%] rounded-xl rounded-br-sm bg-primary px-3 py-2 text-xs text-on-primary"
-                      : "max-w-[92%] text-xs leading-relaxed"
+                      : "max-w-full text-xs text-ink"
                   }
                 >
-                  <p className="whitespace-pre-line">{turn.text}</p>
+                  {turn.role === "student" ? (
+                    <p className="whitespace-pre-line">{turn.text}</p>
+                  ) : (
+                    <Markdown text={turn.text} className="space-y-2" />
+                  )}
 
                   {turn.demo && (
                     <p className="mt-1.5 text-[0.6rem] uppercase tracking-wide text-muted">Demo mode</p>
@@ -357,19 +440,33 @@ export default function ParrotAI() {
                     </ol>
                   )}
 
-                  {turn.pdfKey && (
-                    <a
-                      href={`/api/parrot/download?key=${encodeURIComponent(turn.pdfKey)}`}
-                      className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper px-2.5 py-1.5 text-xs font-medium text-primary hover:border-primary/40"
-                      target="_blank"
-                      rel="noopener"
-                    >
-                      Download notes PDF
-                    </a>
+                  {turn.videos && turn.videos.length > 0 && (
+                    <div className="mt-3 space-y-2">
+                      {turn.videos.map((video) => (
+                        <a
+                          key={video.url}
+                          href={video.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-2 rounded-lg border border-line bg-paper p-2 text-xs hover:border-primary/40"
+                        >
+                          {video.thumbnail && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={video.thumbnail} alt="" className="h-12 w-20 shrink-0 rounded object-cover" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="line-clamp-2 font-medium">{video.title}</p>
+                            {video.author && (
+                              <p className="mt-0.5 truncate text-[0.62rem] text-muted">{video.author}</p>
+                            )}
+                          </div>
+                        </a>
+                      ))}
+                    </div>
                   )}
 
                   {turn.library && turn.library.length > 0 && (
-                    <div className="mt-2 space-y-1.5">
+                    <div className="mt-3 space-y-1.5">
                       <p className="text-[0.6rem] font-semibold uppercase tracking-wide text-muted">
                         Already in the OKNotes library
                       </p>
@@ -420,30 +517,6 @@ export default function ParrotAI() {
                     </p>
                   )}
 
-                  {turn.videos && turn.videos.length > 0 && (
-                    <div className="mt-3 space-y-2">
-                      {turn.videos.map((v) => (
-                        <a
-                          key={v.url}
-                          href={v.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center gap-2 rounded-lg border border-line bg-paper p-2 text-xs hover:border-primary/40"
-                        >
-                          {v.thumbnail && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={v.thumbnail} alt="" className="h-12 w-20 shrink-0 rounded object-cover" />
-                          )}
-                          <div className="min-w-0">
-                            <p className="line-clamp-2 font-medium">{v.title}</p>
-                            {v.author && <p className="mt-0.5 truncate text-[0.62rem] text-muted">{v.author}</p>}
-                            {v.snippet && <p className="mt-0.5 line-clamp-2 text-[0.66rem] text-muted">{v.snippet}</p>}
-                          </div>
-                        </a>
-                      ))}
-                    </div>
-                  )}
-
                   {turn.question && turn.question === pendingQuestion && (
                     <div className="mt-2 space-y-1.5">
                       {turn.question.options.map((option) => (
@@ -451,15 +524,14 @@ export default function ParrotAI() {
                           key={option}
                           type="button"
                           disabled={busy}
-                          onClick={() => void answer(turn.question!, String(turn.question!.options.indexOf(option)), option)}
+                          onClick={() =>
+                            void answer(turn.question!, String(turn.question!.options.indexOf(option)), option)
+                          }
                           className="block w-full rounded-lg border border-line bg-paper px-2.5 py-2 text-left text-xs transition hover:border-primary/40 hover:text-primary disabled:opacity-50"
                         >
                           {option}
                         </button>
                       ))}
-                      {turn.question.type === "short_answer" && (
-                        <p className="text-[0.66rem] text-muted">Type your answer below and send.</p>
-                      )}
                     </div>
                   )}
                 </div>
@@ -475,11 +547,24 @@ export default function ParrotAI() {
           </div>
 
           <form onSubmit={submit} className="flex items-center gap-2 border-t border-line p-3">
+            <button
+              type="button"
+              onClick={toggleDictation}
+              aria-label={listening ? "Stop voice input" : "Ask by voice"}
+              aria-pressed={listening}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition ${
+                listening
+                  ? "border-danger bg-danger/10 text-danger"
+                  : "border-line text-muted hover:border-primary/40 hover:text-primary"
+              }`}
+            >
+              {listening ? <MicOff size={15} /> : <Mic size={15} />}
+            </button>
             <input
               ref={inputRef}
               value={input}
               onChange={(event) => setInput(event.target.value)}
-              placeholder={pendingQuestion ? "Type your answer…" : "Ask a study question…"}
+              placeholder={pendingQuestion ? "Type your answer…" : listening ? "Listening…" : "Ask a study question…"}
               aria-label="Message Parrot AI"
               maxLength={2000}
               className="input h-9 flex-1 py-1.5 text-xs"

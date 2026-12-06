@@ -21,6 +21,8 @@ const COLUMNS = [
       { href: "/contribute", label: "Contribute resources" },
       { href: "/request", label: "Request a resource" },
       { href: "/community", label: "Community" },
+      { href: "/learners", label: "Our learners" },
+      { href: "/my-learning", label: "My learning" },
       { href: "/support", label: "Report / support" },
       { href: "/faq", label: "FAQ" },
     ],

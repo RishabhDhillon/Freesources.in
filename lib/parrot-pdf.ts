@@ -10,6 +10,8 @@ import { renderMarkdownPdf } from "./pdf/document";
 
 export type ParrotPdfInput = {
   title: string;
+  /** Small brand line in the header band; defaults to the Parrot AI mark. */
+  eyebrow?: string;
   subtitle?: string;
   body: string; // markdown-ish plain text
   footer?: string;
@@ -32,7 +34,7 @@ export async function buildParrotPdf(input: ParrotPdfInput): Promise<Uint8Array>
     body: input.body,
     meta: {
       title: input.title,
-      eyebrow: "OKNotes · Parrot AI",
+      eyebrow: input.eyebrow ?? "OKNotes · Parrot AI",
       badge: "OKNotes Self-Made Content",
       subtitle: input.subtitle ?? (context || undefined),
       details: [`Generated ${new Date().toISOString().slice(0, 10)} · Not an official university document`],

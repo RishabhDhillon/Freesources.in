@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 
 import { clientIp, fail, guardOrigin, rateLimit } from "@/lib/http";
+import { canGeneratePdf, consumeRequest, readUsage, recordPdf, recordTokens, limits } from "@/lib/ai-quota";
+import { getCurrentUser } from "@/lib/auth";
+import { cleanChatText } from "@/lib/chat-format";
 import { aiConfig, completeChat } from "@/lib/acquisition/ai";
 import { webSearch } from "@/lib/acquisition/providers";
 import { buildParrotPdf } from "@/lib/parrot-pdf";
@@ -28,6 +31,9 @@ type TutorPayload = {
   /** The route the student is actually on, sent by the client on every turn. */
   page?: string | null;
   page_title?: string | null;
+  /** Page of the PDF the student is reading, and any text they selected. */
+  page_number?: number | null;
+  selected_text?: string | null;
 };
 
 type ApiReply = {
@@ -41,6 +47,7 @@ type ApiReply = {
   videos?: RecommendedVideo[];
   intent?: string;
   library?: LibraryItem[];
+  usage?: { remaining: number; limit: number; requests: number; charged: boolean };
   publication?: {
     resourceId: string | null;
     slug: string | null;
@@ -109,6 +116,30 @@ function inferUnitNo(text: string): number | null {
   return roman[match[1].toUpperCase()] ?? null;
 }
 
+/**
+ * Reads what the student actually asked for.
+ *
+ * The quick-action chips pass an explicit mode, but typed requests arrived as
+ * "explain" regardless of wording, so "recommend videos on linked lists" got a
+ * page of prose and "make a quiz" got notes. The message is checked first so a
+ * spoken or typed request lands on the right capability; the chip's mode is the
+ * fallback when the wording carries no intent.
+ */
+function detectIntent(message: string, mode: Mode): Mode | "videos" {
+  const text = message.toLowerCase();
+
+  if (/\b(video|videos|youtube|watch|lecture playlist)\b/.test(text) && /\b(recommend|suggest|show|find|get|any|best|good|watch)\b/.test(text)) {
+    return "videos";
+  }
+  if (/\b(quiz|quizzes|mcq|mcqs|test me|practice questions?|mock test)\b/.test(text)) return "quiz";
+  if (/\b(revision plan|study plan|study schedule|timetable|plan my)\b/.test(text)) return "plan";
+  if (/\b(formula sheet|formulaes?|cheat sheet|all formulas)\b/.test(text)) return "formula";
+  if (/\b(pyq|pyqs|previous year|past paper|last year paper|question paper)\b/.test(text)) return "pyq";
+  if (/\b(revision notes|one page notes|quick revision)\b/.test(text)) return "revision";
+  if (/\b(notes|summarise|summarize|summary)\b/.test(text)) return "notes";
+  return mode;
+}
+
 function configured(): boolean {
   return aiConfig().configured;
 }
@@ -119,14 +150,24 @@ function demoReply(message: string): ApiReply {
 
 const TUTOR_SYSTEM = `You are Parrot AI, an exam-focused university tutor for Indian engineering students (primarily AKTU B.Tech).
 
-Behaviour rules:
-- Be direct, academic, and useful. No greetings like "Squawk!", no emojis, no motivational filler.
-- Identify university, course, branch, semester and subject from the student's message and any provided context. If a critical detail is genuinely missing, ask one concise clarification question; otherwise proceed.
-- Ground answers in the real syllabus. Do not invent unit numbers, topics, PYQs, or exam trends. If you are unsure of an exact syllabus version, say so and use the commonly accepted structure.
-- When asked for notes, produce structured, unit-wise notes with: verified syllabus identification, unit-wise study structure, detailed but concise notes, key definitions and terminology, algorithms and pseudocode where relevant, diagram descriptions where useful, worked examples, complexity tables where applicable, important exam concepts, likely question formats (clearly labelled as practice, not actual PYQs), a summary, and a revision checklist.
-- Distinguish clearly between actual PYQs, repeated questions, adapted practice questions, and AI-generated practice questions. Never label generated content as an actual PYQ.
-- Keep mathematical expressions in plain text that renders cleanly (use ^ for powers, sqrt() etc.) and avoid broken symbols.
-- Prefer concise, high-density academic prose over long generic summaries.`;
+Who you are talking to:
+- A student who wants a clear answer, not decoration. Write the way a good teaching assistant writes.
+- Identify university, course, branch, semester and subject from the student's message and the page context. If something essential is missing, ask one short clarifying question; otherwise answer.
+
+How to write (important - the chat panel renders real Markdown):
+- Use short paragraphs. Start with the answer, then the detail.
+- Use "## " or "### " for section headings and "- " for bullets. Use numbered lists only for steps or ranked items.
+- Bold a term with **term** only when it genuinely helps scanning, never for whole sentences.
+- Use a table only for real comparisons (complexity, truth tables, limits). Keep it to three or four columns.
+- No emoji, no ASCII art, no "=====" or "------" separator lines, no decorative arrows, no repeated emphasis. Do not wrap the whole reply in a code fence.
+- Do not add a preamble like "Sure!" or a closing offer of further help.
+- Keep maths plain and readable: x^2, sqrt(n), O(n log n), <=, !=, and Unicode symbols only where they are unambiguous.
+
+Academic rules:
+- Ground answers in the real syllabus. Do not invent unit numbers, topics, exam sessions or trends. If a syllabus version is uncertain, say which structure you are using.
+- For notes requests give unit-wise structure, key definitions, algorithms or pseudocode where relevant, worked examples, complexity where applicable, and a short revision checklist.
+- Distinguish actual PYQs, repeated questions, adapted practice and AI-generated practice. Never call generated questions a previous-year paper.
+- Prefer dense, accurate prose over generic summaries.`;
 
 function contextLine(p: TutorPayload, page: ParrotPageContext | null): string {
   const parts: string[] = [];
@@ -136,8 +177,18 @@ function contextLine(p: TutorPayload, page: ParrotPageContext | null): string {
   if (p.semester) parts.push(`Semester: ${p.semester}`);
   if (p.focus_topic) parts.push(`Focus topic: ${p.focus_topic}`);
   const line = parts.length ? `Student context: ${parts.join(" | ")}.` : "";
+  const reader: string[] = [];
+  if (typeof p.page_number === "number" && p.page_number > 0) {
+    reader.push(`The student is reading page ${Math.trunc(p.page_number)} of the open PDF.`);
+  }
+  const selection = typeof p.selected_text === "string" ? p.selected_text.trim().slice(0, 1500) : "";
+  if (selection) {
+    reader.push(
+      `Text the student selected in that PDF, between <<< and >>>: <<<${selection.replace(/</g, "(").replace(/>/g, ")")}>>>`,
+    );
+  }
   // Verified page facts come from the catalogue, not from the model guessing.
-  return [line, page?.line ?? ""].filter(Boolean).join(" ");
+  return [line, page?.line ?? "", reader.join(" ")].filter(Boolean).join(" ");
 }
 
 type RecommendedVideo = {
@@ -253,10 +304,28 @@ export async function POST(request: Request) {
   const serialized = JSON.stringify(payload);
   if (serialized.length > 20_000) return fail("That message is too long.", 413);
 
+  // The AI budget belongs to the profile, and it is charged here — before any
+  // provider call — so a modified client cannot get an unpaid answer.
+  const learner = await getCurrentUser();
+  const quota = await consumeRequest(learner?.id ?? null);
+  const usageOut = {
+    remaining: quota.remaining,
+    limit: quota.limit,
+    requests: quota.requests,
+    charged: quota.charged,
+  };
+  if (!quota.allowed) {
+    return NextResponse.json(
+      { error: quota.reason ?? "Your AI allowance for today is used up.", usage: usageOut },
+      { status: 429, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   if (action === "message") {
     const message = typeof payload.message === "string" ? payload.message.trim() : "";
     if (!message) return fail("A message is required.", 400);
-    const mode: Mode = (payload.mode as Mode) || "explain";
+    const chipMode: Mode = (payload.mode as Mode) || "explain";
+    const mode = detectIntent(message, chipMode);
     const topic = typeof payload.focus_topic === "string" ? payload.focus_topic.trim() : "";
     // Resolved from the real route against the catalogue; never guessed.
     const pageContext = await resolveParrotPage(payload.page, payload.page_title);
@@ -269,6 +338,25 @@ export async function POST(request: Request) {
     }
 
     try {
+      // A request for videos is answered with videos, not with a page of prose
+      // that mentions a video the student cannot open.
+      if (mode === "videos") {
+        const query = [topic, message].filter(Boolean).join(" ").replace(/\b(recommend|suggest|show|find|any|best|good|videos?|youtube)\b/gi, " ").replace(/\s{2,}/g, " ").trim();
+        const videos = await recommendVerifiedVideos(query || message);
+        return NextResponse.json(
+          {
+            text: videos.length
+              ? `Verified YouTube lectures for ${query || message}. Each link was confirmed with YouTube before it was shown.`
+              : `No verifiable YouTube videos were found for ${query || message}. I will not list a video I cannot confirm exists.`,
+            videos,
+            intent: "videos",
+            demo_mode: false,
+            usage: usageOut,
+          } as ApiReply,
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
       if (mode === "quiz") {
         const result = await completeChat({
           json: true,
@@ -278,12 +366,13 @@ export async function POST(request: Request) {
             { role: "user", content: `${contextLine(payload, pageContext)}\n${message}` },
           ],
         });
+        await recordTokens(learner?.id ?? null, result.usage);
         let parsed: { text?: string; question?: ApiReply["question"] } = {};
         try { parsed = JSON.parse(result.content) as typeof parsed; } catch { parsed = {}; }
         const question = parsed.question && parsed.question.stem && Array.isArray(parsed.question.options)
           ? { id: parsed.question.id || `q-${Date.now()}`, type: "multiple_choice" as const, stem: parsed.question.stem, options: parsed.question.options.slice(0, 6) }
           : null;
-        return NextResponse.json({ text: parsed.text || result.content || "Here is a question for you.", demo_mode: false, question } as ApiReply, { headers: { "Cache-Control": "no-store" } });
+        return NextResponse.json({ text: cleanChatText(parsed.text || result.content || "Here is a question for you."), demo_mode: false, question, usage: usageOut } as ApiReply, { headers: { "Cache-Control": "no-store" } });
       }
 
       if (mode === "plan" || mode === "revision") {
@@ -295,9 +384,10 @@ export async function POST(request: Request) {
             { role: "user", content: `${contextLine(payload, pageContext)}\n${message}` },
           ],
         });
+        await recordTokens(learner?.id ?? null, result.usage);
         let parsed: { text?: string; plan?: { items?: { title: string; detail: string }[] } } = {};
         try { parsed = JSON.parse(result.content) as typeof parsed; } catch { parsed = {}; }
-        return NextResponse.json({ text: parsed.text || result.content || "Here is a revision plan.", demo_mode: false, plan: parsed.plan ?? null } as ApiReply, { headers: { "Cache-Control": "no-store" } });
+        return NextResponse.json({ text: cleanChatText(parsed.text || result.content || "Here is a revision plan."), demo_mode: false, plan: parsed.plan ?? null, usage: usageOut } as ApiReply, { headers: { "Cache-Control": "no-store" } });
       }
 
       // Default: explain / notes / formula / pyq
@@ -332,13 +422,14 @@ export async function POST(request: Request) {
           { role: "user", content: `${contextLine(payload, pageContext)}\n${message}` },
         ],
       });
-      const text = result.content || "I could not find an answer for that.";
+      await recordTokens(learner?.id ?? null, result.usage);
+      const text = cleanChatText(result.content || "I could not find an answer for that.");
 
       // A PDF is only generated when the catalogue has nothing to offer, so a
       // repeat question does not create a second copy of the same material.
       let pdfKey: string | null = null;
       let publication: ApiReply["publication"] = null;
-      if (library.length === 0) {
+      if (library.length === 0 && (await canGeneratePdf(learner?.id ?? null))) {
         try {
           const title = topic ? `${topic} — ${MODE_TITLE[mode] ?? "Study Notes"}` : `${matchedSubject?.name ?? "Study Notes"} — ${MODE_TITLE[mode] ?? "Study Notes"}`;
           const pdfBytes = await buildParrotPdf({
@@ -377,6 +468,7 @@ export async function POST(request: Request) {
             // The stored object is downloadable either way; `publication.verified`
             // is what tells the client whether it is also in the library.
             pdfKey = published.storageKey;
+            await recordPdf(learner?.id ?? null);
             if (!published.published) console.warn("[parrot] catalogue publication failed:", published.reason);
           } else {
             console.warn("[parrot] no subject matched; PDF not catalogued");
@@ -387,7 +479,7 @@ export async function POST(request: Request) {
       }
 
       return NextResponse.json(
-        { text, demo_mode: false, pdfKey, intent, library, publication } as ApiReply,
+        { text, demo_mode: false, pdfKey, intent: String(intent), library, publication, usage: usageOut } as ApiReply,
         { headers: { "Cache-Control": "no-store" } },
       );
     } catch (error) {

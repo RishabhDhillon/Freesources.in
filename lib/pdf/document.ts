@@ -530,10 +530,23 @@ class DocumentLayout {
           });
         }
         if (this.meta.badge) {
-          page.drawText(this.meta.badge.toUpperCase(), {
-            x: this.opts.margin + 8 + (this.meta.eyebrow ? 62 : 0) * scale,
+          // The badge follows the eyebrow, so its position is measured from the
+          // real text width. A fixed offset printed the badge on top of the
+          // eyebrow whenever the eyebrow was longer than a few characters.
+          const badgeSize = 7 * scale;
+          const badgeText = this.meta.badge.toUpperCase();
+          const eyebrowWidth = this.meta.eyebrow
+            ? this.fonts.bold.widthOfTextAtSize(this.meta.eyebrow, 11 * scale)
+            : 0;
+          const badgeWidth = this.fonts.bold.widthOfTextAtSize(badgeText, badgeSize);
+          let badgeX = this.opts.margin + 8 + eyebrowWidth + 14 * scale;
+          if (badgeX + badgeWidth > this.opts.margin + this.contentWidth - 8) {
+            badgeX = this.opts.margin + this.contentWidth - 8 - badgeWidth;
+          }
+          page.drawText(badgeText, {
+            x: badgeX,
             y: y - 13.5 * scale,
-            size: 7 * scale,
+            size: badgeSize,
             font: this.fonts.bold,
             color: this.theme.accent,
           });

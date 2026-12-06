@@ -12,7 +12,10 @@ import {
 } from "lucide-react";
 
 import AskParrotButton from "@/components/ask-parrot-button";
+import BookmarkButton from "@/components/bookmark-button";
 import ResourceCard from "@/components/resource-card";
+import { getCurrentUser } from "@/lib/auth";
+import { recordViewOnce } from "@/lib/learners";
 import { formatBytes, formatDate } from "@/lib/format";
 import { getResourceBySlug, getResourceSlugAlias, recordResourceView } from "@/lib/queries";
 import { SITE } from "@/lib/site";
@@ -49,6 +52,10 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
   const { resource, files, related, academicYear } = data;
   const primary = files[0];
   await recordResourceView(resource.id);
+  // Keeps the student's own "recently viewed" list; anonymous readers are not
+  // tracked at all, because there is nobody to attribute it to.
+  const learner = await getCurrentUser();
+  if (learner) await recordViewOnce(learner.id, resource.id, resource.subjectId ?? null);
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -250,6 +257,9 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
                 <AskParrotButton
                   topic={`${resource.subjectName}${resource.subjectCode ? ` (${resource.subjectCode})` : ""}`}
                 />
+                <div className="mt-2">
+                  <BookmarkButton resourceId={resource.id} signedIn={Boolean(learner)} />
+                </div>
 
                 {files.length > 1 && (
                   <div className="mt-4 border-t border-line pt-3">

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { getCurrentUser } from "@/lib/auth";
 import { getPublishedFile, parseRange, safeFileName } from "@/lib/resource-files";
 import { readStoredFile } from "@/lib/storage";
 
@@ -7,6 +8,17 @@ export const runtime = "nodejs";
 
 export async function GET(request: Request, { params }: { params: Promise<{ fileId: string }> }) {
   const { fileId } = await params;
+
+  // Same gate as download: the catalogue is open, the document needs a name.
+  const user = await getCurrentUser();
+  if (!user) {
+    const url = new URL(request.url);
+    return NextResponse.redirect(
+      new URL(`/learner?next=${encodeURIComponent(url.pathname)}`, url.origin),
+      307,
+    );
+  }
+
   const file = await getPublishedFile(fileId);
   if (!file) {
     return NextResponse.json({ error: "This file is not available." }, { status: 404 });

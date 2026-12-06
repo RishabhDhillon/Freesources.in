@@ -25,6 +25,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync, execSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 const ROOT = process.cwd();
@@ -72,6 +73,39 @@ function quote(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
+/**
+ * Reads the printed text of a scanned paper.
+ *
+ * A scan has no text layer, so the pages are rendered and OCR'd. Only the first
+ * two pages are read: the subject code, session and examination header are on
+ * page 1, and page 2 confirms the paper continues normally. If OCR tooling is
+ * missing this returns null, and the caller reports that honestly rather than
+ * pretending the document could not be verified.
+ */
+function ocrText(file) {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "pyq-ocr-"));
+  try {
+    const rendered = execFileSync(
+      "python",
+      [path.join(ROOT, "scripts", "pdf-pages.py"), file, outDir, "2"],
+      { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    const parsed = JSON.parse(rendered.trim().split("\n").pop());
+    const ocr = execFileSync("node", [path.join(ROOT, "scripts", "ocr-pages.mjs"), ...parsed.rendered], {
+      cwd: ROOT,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 20 * 1024 * 1024,
+    });
+    return (JSON.parse(ocr).pages ?? []).join("\n");
+  } catch (error) {
+    console.warn(`  OCR unavailable for ${path.basename(file)}: ${String(error.message ?? error).slice(0, 160)}`);
+    return null;
+  } finally {
+    fs.rmSync(outDir, { recursive: true, force: true });
+  }
+}
+
 function validate(entry) {
   const file = path.resolve(ROOT, entry.file);
   if (!fs.existsSync(file)) return { ok: false, reason: `missing file ${entry.file}` };
@@ -79,7 +113,15 @@ function validate(entry) {
   if (bytes.subarray(0, 5).toString("latin1") !== "%PDF-") return { ok: false, reason: "not a PDF" };
   if (bytes.byteLength < 20_000) return { ok: false, reason: `suspiciously small (${bytes.byteLength} bytes)` };
 
-  const raw = tool("pdftotext", [file, "-"]) ?? "";
+  let raw = tool("pdftotext", [file, "-"]) ?? "";
+  let ocrVerified = false;
+  if (raw.replace(/\s+/g, " ").trim().length < 200) {
+    const recognised = ocrText(file);
+    if (recognised && recognised.replace(/\s+/g, " ").trim().length >= 200) {
+      raw = recognised;
+      ocrVerified = true;
+    }
+  }
   // pdfinfo is not installed everywhere; the text layer's form feeds give the
   // same page count for these papers, and 0 means the file could not be read.
   const info = tool("pdfinfo", [file]);
@@ -93,8 +135,12 @@ function validate(entry) {
     return { ok: false, reason: "no extractable text (scanned image), cannot verify subject code or session" };
   }
 
-  const code = String(entry.code).toUpperCase();
-  if (!text.toUpperCase().includes(code)) return { ok: false, reason: `printed subject code ${code} not found in the paper` };
+  // A subject keeps its identity across scheme revisions while its printed code
+  // changes (BCS301 was KCS301 before 2023-24). The code printed on the paper is
+  // what must appear in the text; `printedCode` records that honestly.
+  const code = String(entry.printedCode ?? entry.code).toUpperCase().replace(/[\s-]/g, "");
+  const flat = text.toUpperCase().replace(/[\s-]/g, "");
+  if (!flat.includes(code)) return { ok: false, reason: `printed subject code ${code} not found in the paper` };
   const session = String(entry.session);
   if (!text.includes(session)) return { ok: false, reason: `printed exam session ${session} not found in the paper` };
   if (!/THEORY EXAMINATION/i.test(text)) return { ok: false, reason: "no AKTU theory-examination header in the paper" };
@@ -102,6 +148,7 @@ function validate(entry) {
   return {
     ok: true,
     pages,
+    ocrVerified,
     hash: createHash("sha256").update(bytes).digest("hex"),
     sizeBytes: bytes.byteLength,
     file,
@@ -143,10 +190,15 @@ for (const entry of manifest.papers ?? []) {
   const resourceId = randomUUID();
   const fileId = randomUUID();
   const storageKey = `${randomUUID()}.pdf`;
-  const slug = `${String(entry.code).toLowerCase()}-previous-year-paper-${entry.session}`
+  const slugBase = `${String(entry.code).toLowerCase()}-previous-year-paper-${entry.session}`
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+  // Two papers for the same subject and session (a re-exam, or a scan published
+  // alongside a digital copy) must not collide on the slug.
+  const slug = d1(`SELECT slug FROM resources WHERE slug = ${quote(slugBase)} LIMIT 1`)[0]
+    ? `${slugBase}-${checked.hash.slice(0, 6)}`
+    : slugBase;
   const title = entry.title;
 
   const sql = [
@@ -197,6 +249,7 @@ for (const entry of manifest.papers ?? []) {
     pages: checked.pages,
     sizeBytes: checked.sizeBytes,
     hash: checked.hash,
+    ocrVerified: checked.ocrVerified === true,
     verifiedRows: Boolean(stored),
   });
 }

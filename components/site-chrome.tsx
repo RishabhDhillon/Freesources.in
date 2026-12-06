@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 
+import LearnerGate from "./learner-gate";
 import ParrotAI from "./parrot-ai";
 
 /**
@@ -37,6 +38,7 @@ export default function SiteChrome({
       </main>
       {footer}
       <ParrotAI />
+      <LearnerGate />
     </>
   );
 }

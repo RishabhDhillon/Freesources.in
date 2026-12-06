@@ -4,6 +4,9 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, Check, Loader2, Send, Settings2, X } from "lucide-react";
 
+import Markdown from "@/components/markdown";
+import { cleanChatText } from "@/lib/chat-format";
+
 type Message = { role: "user" | "assistant"; content: string };
 type PendingAction = { actionId: string; tool: string; input: Record<string, unknown> };
 
@@ -219,10 +222,18 @@ export default function AdminCopilot() {
                 className={
                   message.role === "user"
                     ? "ml-auto max-w-[90%] rounded-lg bg-mint px-2.5 py-1.5"
-                    : "max-w-[95%] whitespace-pre-wrap rounded-lg bg-paper px-2.5 py-1.5"
+                    : "max-w-[95%] rounded-lg bg-paper px-2.5 py-1.5"
                 }
               >
-                {message.content || (busy ? "…" : "")}
+                {message.role === "assistant" ? (
+                  message.content ? (
+                    <Markdown text={cleanChatText(message.content)} className="space-y-1.5" />
+                  ) : busy ? (
+                    "…"
+                  ) : null
+                ) : (
+                  message.content
+                )}
               </div>
             ))}
 

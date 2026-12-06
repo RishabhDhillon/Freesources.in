@@ -2,7 +2,7 @@
   "generatedAt": "2026-12-05",
   "university": "AKTU (Dr. A.P.J. Abdul Kalam Technical University)",
   "programme": "B.Tech CSE, Semester 3",
-  "notes": "Every entry was downloaded from the listed source, then required to print its own subject code, exam session and AKTU theory-examination header before publication. Scanned papers with no text layer are recorded as rejected-unverifiable instead of being published.",
+  "notes": "Every entry was downloaded from the listed source, then required to print its own subject code, exam session and AKTU theory-examination header before publication. Digital papers are verified from their text layer; scanned papers are rendered and OCR'd first. `printedCode` records the code actually printed on the paper when a subject changed code across scheme revisions (BCS301 was KCS301, BCS302 was KCS302, BCS303 was KCS303 before the 2023-24 scheme). Scanned papers that OCR cannot verify are recorded as rejected instead of being published.",
   "papers": [
     {
       "file": "storage/pyq/bcs301-safa-2024-25.pdf",
@@ -25,6 +25,38 @@
       "description": "End-semester theory paper, B.Tech Semester III, 2025-26, printed subject code BCS301. Source: https://safatechhub.in/pdfs/btech-pyq/2025-26/semester-3/bcs301-data-structure.pdf — acquired 2026-12-05, verified against the printed header."
     },
     {
+      "file": "storage/pyq/bcs301-safa-2023-24.pdf",
+      "code": "BCS301",
+      "subjectSlug": "aktu-btech-cse-sem3-data-structures",
+      "session": "2023-24",
+      "title": "AKTU BCS301 Data Structure — Previous Year Paper 2023-24",
+      "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2023-24/semester-3/bcs301-data-structure.pdf",
+      "contributor": "safatechhub.in",
+      "description": "End-semester theory paper, B.Tech Semester III, 2023-24, printed subject code BCS301. Source: https://safatechhub.in/pdfs/btech-pyq/2023-24/semester-3/bcs301-data-structure.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcs301-kcs301-2022-23.pdf",
+      "code": "BCS301",
+      "printedCode": "KCS301",
+      "subjectSlug": "aktu-btech-cse-sem3-data-structures",
+      "session": "2022-23",
+      "title": "AKTU KCS301 Data Structure — Previous Year Paper 2022-23",
+      "sourceUrl": "https://ryzenstudy.com/uploads/1774896218277-DATA_STRUCTURE_KCS_301.pdf",
+      "contributor": "ryzenstudy.com",
+      "description": "End-semester theory paper, B.Tech Semester III, 2022-23. The paper prints subject code KCS301: Data Structure carried that code before the 2023-24 scheme renamed it BCS301. Same subject, earlier code — not relabelled. Source: https://ryzenstudy.com/uploads/1774896218277-DATA_STRUCTURE_KCS_301.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcs301-kcs301-2021-22.pdf",
+      "code": "BCS301",
+      "printedCode": "KCS301",
+      "subjectSlug": "aktu-btech-cse-sem3-data-structures",
+      "session": "2021-22",
+      "title": "AKTU KCS301 Data Structure — Previous Year Paper 2021-22",
+      "sourceUrl": "https://ryzenstudy.com/uploads/1774895925689-DATA_STRUCTURE_KCS_301.pdf",
+      "contributor": "ryzenstudy.com",
+      "description": "End-semester theory paper, B.Tech Semester III, 2021-22. The paper prints subject code KCS301, the pre-2023-24 code for BCS301. Source: https://ryzenstudy.com/uploads/1774895925689-DATA_STRUCTURE_KCS_301.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
       "file": "storage/pyq/bcs302-safa-2024-25.pdf",
       "code": "BCS302",
       "subjectSlug": "bcs302-aktu-btech-cse-sem3",
@@ -35,6 +67,48 @@
       "description": "End-semester theory paper, B.Tech Semester III, 2024-25, printed subject code BCS302. Source: https://safatechhub.in/pdfs/btech-pyq/2024-25/semester-3/bcs302-computer-organization-and-architecture.pdf — acquired 2026-12-05, verified against the printed header."
     },
     {
+      "file": "storage/pyq/bcs302-safa-2023-24.pdf",
+      "code": "BCS302",
+      "subjectSlug": "bcs302-aktu-btech-cse-sem3",
+      "session": "2023-24",
+      "title": "AKTU BCS302 Computer Organization and Architecture — Previous Year Paper 2023-24",
+      "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2023-24/semester-3/bcs302-computer-organization-and-architecture.pdf",
+      "contributor": "safatechhub.in",
+      "description": "End-semester theory paper, B.Tech Semester III, 2023-24, printed subject code BCS302. Source: https://safatechhub.in/pdfs/btech-pyq/2023-24/semester-3/bcs302-computer-organization-and-architecture.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcs302-safa-2025-26.pdf",
+      "code": "BCS302",
+      "subjectSlug": "bcs302-aktu-btech-cse-sem3",
+      "session": "2025-26",
+      "title": "AKTU BCS302 Computer Organization and Architecture — Previous Year Paper 2025-26",
+      "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2025-26/semester-3/bcs302-computer-organization-and-architecture.pdf",
+      "contributor": "safatechhub.in",
+      "description": "End-semester theory paper, B.Tech Semester III, 2025-26, printed subject code BCS302. Source: https://safatechhub.in/pdfs/btech-pyq/2025-26/semester-3/bcs302-computer-organization-and-architecture.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcs302-kcs302-2022-23.pdf",
+      "code": "BCS302",
+      "printedCode": "KCS302",
+      "subjectSlug": "bcs302-aktu-btech-cse-sem3",
+      "session": "2022-23",
+      "title": "AKTU KCS302 Computer Organization and Architecture — Previous Year Paper 2022-23",
+      "sourceUrl": "https://cdn.aktuquestionpaper.com/btech-cs-3-sem-computer-organization-and-architecture-kcs-302-2023.pdf",
+      "contributor": "aktuquestionpaper.com",
+      "description": "End-semester theory paper, B.Tech Semester III, 2022-23, printed subject code KCS-302 (the pre-2023-24 code for BCS302). Source: https://cdn.aktuquestionpaper.com/btech-cs-3-sem-computer-organization-and-architecture-kcs-302-2023.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcs302-kcs302-2021-22.pdf",
+      "code": "BCS302",
+      "printedCode": "KCS302",
+      "subjectSlug": "bcs302-aktu-btech-cse-sem3",
+      "session": "2021-22",
+      "title": "AKTU KCS302 Computer Organization and Architecture — Previous Year Paper 2021-22",
+      "sourceUrl": "https://www.aktuonline.com/papers/btech-cs-3-sem-computer-organization-and-architecture-kcs302-2022.pdf",
+      "contributor": "aktuonline.com",
+      "description": "End-semester theory paper, B.Tech Semester III, 2021-22, printed subject code KCS302 (the pre-2023-24 code for BCS302). Source: https://www.aktuonline.com/papers/btech-cs-3-sem-computer-organization-and-architecture-kcs302-2022.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
       "file": "storage/pyq/bcs303-safa-2024-25.pdf",
       "code": "BCS303",
       "subjectSlug": "bcs303-aktu-btech-cse-sem3",
@@ -43,6 +117,78 @@
       "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2024-25/semester-3/bcs303-discrete-structures-theory-of-logic.pdf",
       "contributor": "safatechhub.in",
       "description": "End-semester theory paper, B.Tech Semester III, 2024-25, printed subject code BCS303. Source: https://safatechhub.in/pdfs/btech-pyq/2024-25/semester-3/bcs303-discrete-structures-theory-of-logic.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcs303-safa-2023-24.pdf",
+      "code": "BCS303",
+      "subjectSlug": "bcs303-aktu-btech-cse-sem3",
+      "session": "2023-24",
+      "title": "AKTU BCS303 Discrete Structures and Theory of Logic — Previous Year Paper 2023-24",
+      "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2023-24/semester-3/bcs303-discrete-structures-theory-of-logic.pdf",
+      "contributor": "safatechhub.in",
+      "description": "End-semester theory paper, B.Tech Semester III, 2023-24, printed subject code BCS303. Source: https://safatechhub.in/pdfs/btech-pyq/2023-24/semester-3/bcs303-discrete-structures-theory-of-logic.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcs303-safa-2025-26.pdf",
+      "code": "BCS303",
+      "subjectSlug": "bcs303-aktu-btech-cse-sem3",
+      "session": "2025-26",
+      "title": "AKTU BCS303 Discrete Structures and Theory of Logic — Previous Year Paper 2025-26",
+      "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2025-26/semester-3/bcs303-discrete-structures-theory-of-logic.pdf",
+      "contributor": "safatechhub.in",
+      "description": "End-semester theory paper, B.Tech Semester III, 2025-26, printed subject code BCS303. Source: https://safatechhub.in/pdfs/btech-pyq/2025-26/semester-3/bcs303-discrete-structures-theory-of-logic.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcs303-kcs303-2021-22.pdf",
+      "code": "BCS303",
+      "printedCode": "KCS303",
+      "subjectSlug": "bcs303-aktu-btech-cse-sem3",
+      "session": "2021-22",
+      "title": "AKTU KCS303 Discrete Structures and Theory of Logic — Previous Year Paper 2021-22",
+      "sourceUrl": "https://cdn.aktuquestionpaper.com/btech-cs-3-sem-discrete-structures-theory-of-logic-kcs303-2022.pdf",
+      "contributor": "aktuquestionpaper.com",
+      "description": "End-semester theory paper, B.Tech Semester III, 2021-22, printed subject code KCS303 (the pre-2023-24 code for BCS303). Source: https://cdn.aktuquestionpaper.com/btech-cs-3-sem-discrete-structures-theory-of-logic-kcs303-2022.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcs303-kcs303-2022-23.pdf",
+      "code": "BCS303",
+      "printedCode": "KCS-303",
+      "subjectSlug": "bcs303-aktu-btech-cse-sem3",
+      "session": "2022-23",
+      "title": "AKTU KCS303 Discrete Structures and Theory of Logic — Previous Year Paper 2022-23",
+      "sourceUrl": "https://www.aktuonline.com/papers/btech-cs-3-sem-discrete-structures-and-theory-of-logic-kcs-303-2023.pdf",
+      "contributor": "aktuonline.com",
+      "description": "End-semester theory paper, B.Tech Semester III, 2022-23, printed subject code KCS-303. The source file is a scan with no text layer; it was rendered at 300 dpi and OCR'd, and the recognised page 1 prints the code, session and AKTU theory-examination header. The published file is the original scan, unmodified. Source: https://www.aktuonline.com/papers/btech-cs-3-sem-discrete-structures-and-theory-of-logic-kcs-303-2023.pdf — acquired 2026-12-05, OCR-verified."
+    },
+    {
+      "file": "storage/pyq/bcc301-safa-2024-25.pdf",
+      "code": "BCC301",
+      "subjectSlug": "bcc301-aktu-btech-cse-sem3",
+      "session": "2024-25",
+      "title": "AKTU BCC301 Cyber Security — Previous Year Paper 2024-25",
+      "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2024-25/semester-3/bcc301-cyber-security.pdf",
+      "contributor": "safatechhub.in",
+      "description": "End-semester theory paper, B.Tech Semester III, 2024-25, printed subject code BCC301. Source: https://safatechhub.in/pdfs/btech-pyq/2024-25/semester-3/bcc301-cyber-security.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcc301-safa-2023-24.pdf",
+      "code": "BCC301",
+      "subjectSlug": "bcc301-aktu-btech-cse-sem3",
+      "session": "2023-24",
+      "title": "AKTU BCC301 Cyber Security — Previous Year Paper 2023-24",
+      "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2023-24/semester-3/bcc301-cyber-security.pdf",
+      "contributor": "safatechhub.in",
+      "description": "End-semester theory paper, B.Tech Semester III, 2023-24, printed subject code BCC301. Source: https://safatechhub.in/pdfs/btech-pyq/2023-24/semester-3/bcc301-cyber-security.pdf — acquired 2026-12-05, verified against the printed header."
+    },
+    {
+      "file": "storage/pyq/bcc301-safa-2025-26.pdf",
+      "code": "BCC301",
+      "subjectSlug": "bcc301-aktu-btech-cse-sem3",
+      "session": "2025-26",
+      "title": "AKTU BCC301 Cyber Security — Previous Year Paper 2025-26",
+      "sourceUrl": "https://safatechhub.in/pdfs/btech-pyq/2025-26/semester-3/bcc301-cyber-security.pdf",
+      "contributor": "safatechhub.in",
+      "description": "End-semester theory paper, B.Tech Semester III, 2025-26, printed subject code BCC301. Source: https://safatechhub.in/pdfs/btech-pyq/2025-26/semester-3/bcc301-cyber-security.pdf — acquired 2026-12-05, verified against the printed header."
     }
   ],
   "rejected": [
@@ -50,13 +196,35 @@
       "file": "storage/pyq/bcs301-aktuonline-2023-24.pdf",
       "code": "BCS301",
       "session": "2023-24",
-      "reason": "Scanned pages with no text layer; subject code and session cannot be verified from the file itself, so it is not published."
+      "reason": "Scan of the same 2023-24 paper that is published from a digital source; not published twice."
     },
     {
       "file": "storage/pyq/bcs302-aktuonline-2023-24.pdf",
       "code": "BCS302",
       "session": "2023-24",
-      "reason": "Scanned pages with no text layer; subject code and session cannot be verified from the file itself, so it is not published."
+      "reason": "Scan of the same 2023-24 paper that is published from a digital source; not published twice."
+    }
+  ],
+  "notApplicable": [
+    {
+      "code": "BCS351",
+      "name": "Data Structures Lab",
+      "reason": "AKTU examines this course through practical file, lab record and viva; it has no end-semester theory paper, so no PYQ exists to publish."
+    },
+    {
+      "code": "BCS352",
+      "name": "Computer Organization and Architecture Lab",
+      "reason": "Practical assessment only; no end-semester theory paper."
+    },
+    {
+      "code": "BCS353",
+      "name": "Web Designing Workshop",
+      "reason": "Practical assessment only; no end-semester theory paper."
+    },
+    {
+      "code": "BCC351",
+      "name": "Cyber Security Lab",
+      "reason": "Practical assessment only; no end-semester theory paper."
     }
   ]
 }
