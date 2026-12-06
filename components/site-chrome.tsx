@@ -21,6 +21,10 @@ export default function SiteChrome({
 }) {
   const pathname = usePathname();
   const isAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
+  // The PDF reader supplies its own page-aware Parrot panel. Rendering the
+  // site-wide assistant on top of it stacked two chat surfaces over the
+  // document on a phone, so the reader keeps the only one.
+  const isReader = pathname === "/read" || pathname.startsWith("/read/");
 
   if (isAdmin) {
     return (
@@ -37,7 +41,7 @@ export default function SiteChrome({
         {children}
       </main>
       {footer}
-      <ParrotAI />
+      {!isReader && <ParrotAI />}
       <LearnerGate />
     </>
   );

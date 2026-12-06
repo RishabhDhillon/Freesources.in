@@ -7,8 +7,10 @@ import { getCurrentUser } from "@/lib/auth";
 import { publicSectionForCategory } from "@/lib/catalogue";
 import { publishCatalogPdf } from "@/lib/catalogue-publish";
 import { one, run } from "@/lib/db";
+import { detectDocument, type SendDetection } from "@/lib/doc-classify";
 import { clientIp, fail, guardOrigin, rateLimit } from "@/lib/http";
 import { getLearner } from "@/lib/learners";
+import { compressPdfLossless } from "@/lib/pdf/compress";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -103,6 +105,10 @@ export async function POST(request: Request) {
   const unitNo = unitRaw ? Number(unitRaw) : null;
   const sourceUrl = String(form.get("sourceUrl") ?? "").trim() || null;
   const requestedTitle = String(form.get("title") ?? "").trim();
+  // The browser extracts the printable text layer with pdf.js; it is used to
+  // verify that the chosen destination matches the document itself.
+  const documentText = String(form.get("documentText") ?? "").slice(0, 40_000);
+  const declaredPages = Number(form.get("pagesWithText"));
 
   const fileName = file.name.replace(/[^\w.\- ]+/g, "_").slice(-160);
 
@@ -157,6 +163,37 @@ export async function POST(request: Request) {
   // clearest sign of a misfiled document, so it is refused rather than guessed.
   const named = fileName.match(CODE)?.[1]?.replace(/[\s-]/g, "").toUpperCase();
   const chosen = subject.code?.replace(/[\s-]/g, "").toUpperCase();
+
+  // Read the document, not its filename: a code printed on the page beats a
+  // filename, and a mismatch between them is refused rather than guessed.
+  const detection: SendDetection = await detectDocument({
+    fileName,
+    text: documentText,
+    pageCount,
+    pagesWithText: Number.isFinite(declaredPages) ? declaredPages : 0,
+  });
+  const detectedFromContent = detection.matchedFrom === "code" || detection.matchedFrom === "name";
+  const chosenCode = chosen ?? "";
+  const detectedCode = detection.code?.replace(/[\s-]/g, "").toUpperCase() ?? "";
+  if (detectedFromContent && detectedCode && chosenCode && detectedCode !== chosenCode) {
+    await audit({
+      userId: user.id,
+      fileName,
+      sizeBytes: file.size,
+      hash: null,
+      subjectId,
+      categorySlug,
+      unitNo: Number.isInteger(unitNo) ? unitNo : null,
+      resourceId: null,
+      status: "refused-mismatch",
+      reason: `Document reads ${detectedCode} (${detection.subjectName ?? "unknown subject"}); chosen subject is ${chosenCode}.`,
+    });
+    return fail(
+      `The document itself is ${detectedCode}${detection.subjectName ? ` (${detection.subjectName})` : ""}, but you selected ${subject.code} (${subject.name}). Open it and confirm the code, or pick ${detection.subjectName ?? detectedCode}.`,
+      422,
+    );
+  }
+
   if (named && chosen && named !== chosen) {
     await audit({
       userId: user.id,
@@ -215,8 +252,14 @@ export async function POST(request: Request) {
   const title = requestedTitle ? requestedTitle.slice(0, 180) : `${baseTitle} (${subject.code ?? subject.name})`;
   const host = website(sourceUrl);
 
+  // The original bytes are hashed above for dedupe; the stored copy may be the
+  // optimised derivative, and only when it verified as smaller with every page
+  // intact. Lossless: text, equations and diagrams are copied, not rasterised.
+  const compression = await compressPdfLossless(bytes, pageCount);
+  const storedBytes = compression.bytes;
+
   const published = await publishCatalogPdf({
-    bytes,
+    bytes: storedBytes,
     title,
     description: `${category.name} for ${subject.name}${subject.code ? ` (${subject.code})` : ""}, submitted by a student through Send to OKNotes${host ? ` from ${host}` : ""}. Textbook or university material — check the edition and scheme before relying on it.`,
     subjectId: subject.id,
@@ -226,6 +269,14 @@ export async function POST(request: Request) {
     verification: "unverified",
     contributor: learner?.displayName ?? "OKNotes learner",
   });
+
+  const auditReason = [
+    published.reason,
+    detection.code ? `Detected ${detection.code}${detection.subjectName ? ` (${detection.subjectName})` : ""} from ${detection.source}` : `Detected from ${detection.source}`,
+    compression.reason,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   await audit({
     userId: user.id,
@@ -237,7 +288,7 @@ export async function POST(request: Request) {
     unitNo: Number.isInteger(unitNo) ? unitNo : null,
     resourceId: published.resourceId,
     status: published.published ? "published" : "failed",
-    reason: published.reason,
+    reason: auditReason,
   });
 
   if (!published.published) {
@@ -256,6 +307,14 @@ export async function POST(request: Request) {
       ? `/subjects/${subject.slug}/${section}${Number.isInteger(unitNo) ? `/${unitNo}` : ""}`
       : null,
     pageCount,
+    detection,
+    compression: {
+      status: compression.status,
+      originalBytes: compression.originalBytes,
+      sizeBytes: compression.sizeBytes,
+      savingPercent: compression.savingPercent,
+      reason: compression.reason,
+    },
     message: published.duplicate
       ? "Already in the library at the same place; no duplicate was created."
       : "Published and visible in the catalogue.",

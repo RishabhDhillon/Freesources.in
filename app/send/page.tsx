@@ -38,9 +38,10 @@ export default async function SendPage() {
       <p className="eyebrow">Send to OKNotes</p>
       <h1 className="mt-2 text-3xl font-semibold">Add a document to the library</h1>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-        Upload a course PDF, scan or textbook chapter. OKNotes checks that it is a real, readable PDF, refuses
-        duplicates, and files it under the subject, unit and category you confirm. Nothing is published if the file
-        looks personal or if the filename contradicts the subject you choose.
+        Upload a course PDF, scan or textbook chapter. OKNotes reads the document itself — its printed paper code,
+        subject, unit and type, with OCR for scans — shows you the destination it detected, refuses duplicates, and
+        files it where you confirm. Nothing is published if the file looks personal or if the document contradicts the
+        subject you choose.
       </p>
 
       {!profile && (
@@ -55,15 +56,16 @@ export default async function SendPage() {
         <div className="rounded-xl border border-line bg-surface p-4">
           <p className="font-medium text-ink">What happens to the file</p>
           <p className="mt-1">
-            It is validated, hashed for duplicate detection, stored in the OKNotes file bucket, registered in the
-            catalogue and verified through the same query students use. Every attempt is logged.
+            It is read (text layer, or page OCR for a scan), losslessly optimised when that makes it smaller, hashed
+            for duplicate detection, stored in the OKNotes file bucket, registered in the catalogue and verified
+            through the same query students use. Every attempt is logged.
           </p>
         </div>
         <div className="rounded-xl border border-line bg-surface p-4">
           <p className="font-medium text-ink">What is never published</p>
           <p className="mt-1">
-            Private documents, password-protected PDFs, unreadable files and anything whose filename points at a
-            different paper than the subject you selected. Chat attachments are never published at all.
+            Private documents, password-protected PDFs, unreadable files and any document whose printed paper code
+            contradicts the subject you selected. Chat attachments are never published at all.
           </p>
         </div>
       </div>

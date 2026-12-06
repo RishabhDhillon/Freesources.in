@@ -6,7 +6,7 @@ import { SITE } from "@/lib/site";
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [universities, courses, subjects, resources, categoryPages, unitPages] = await Promise.all([
+  const [universities, courses, subjects, resources, categoryPages, unitPages, noteSubjects, paperSubjects] = await Promise.all([
     all<{ slug: string }>("SELECT slug FROM universities"),
     all<{ slug: string }>(
       `SELECT DISTINCT p.slug
@@ -32,13 +32,32 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
          JOIN categories c ON c.id = r.category_id
         WHERE r.status = 'published' AND r.is_sample = 0 AND s.is_sample = 0 AND s.status = 'published'`,
     ),
-    all<{ subject: string; category: string; unit: number }>(
+        all<{ subject: string; category: string; unit: number }>(
       `SELECT DISTINCT s.slug AS subject, c.slug AS category, r.unit_no AS unit
          FROM resources r
          JOIN subjects s ON s.id = r.subject_id
          JOIN categories c ON c.id = r.category_id
-        WHERE r.status = 'published' AND r.is_sample = 0 AND s.is_sample = 0
+        WHERE r.status = 'published' AND r.is_sample = 0
+          AND s.is_sample = 0
           AND s.status = 'published' AND r.unit_no IS NOT NULL`,
+    ),
+    // Per-subject notes and paper landing pages, only where the subject really
+    // has something filed; an empty landing page is not worth indexing.
+    all<{ slug: string }>(
+      `SELECT DISTINCT s.slug
+         FROM subjects s
+         JOIN resources r ON r.subject_id = s.id
+         JOIN categories c ON c.id = r.category_id
+        WHERE r.status = 'published' AND r.is_sample = 0 AND s.is_sample = 0 AND s.status = 'published'
+          AND c.group_slug = 'notes'`,
+    ),
+    all<{ slug: string }>(
+      `SELECT DISTINCT s.slug
+         FROM subjects s
+         JOIN resources r ON r.subject_id = s.id
+         JOIN categories c ON c.id = r.category_id
+        WHERE r.status = 'published' AND r.is_sample = 0 AND s.is_sample = 0 AND s.status = 'published'
+          AND c.group_slug = 'pyq'`,
     ),
   ]);
   const paths = [
@@ -63,6 +82,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...universities.map(({ slug }) => `/universities/${slug}`),
     ...courses.map(({ slug }) => `/courses/${slug}`),
     ...subjects.map(({ slug }) => `/subjects/${slug}`),
+    ...noteSubjects.map(({ slug }) => `/notes/${slug}`),
+    ...paperSubjects.map(({ slug }) => `/pyqs/${slug}`),
     ...categoryPages.map(({ subject, category }) => `/subjects/${subject}/${category}`),
     ...unitPages.map(({ subject, category, unit }) => `/subjects/${subject}/${category}/${unit}`),
     ...resources.map(({ slug }) => `/resource/${slug}`),

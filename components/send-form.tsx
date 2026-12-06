@@ -1,10 +1,36 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { CheckCircle2, FileUp, Loader2, UploadCloud, X } from "lucide-react";
+import { CheckCircle2, FileSearch, FileUp, Loader2, ScanLine, UploadCloud, X } from "lucide-react";
 
 type Subject = { id: string; name: string; code: string | null; semester: number };
 type Category = { slug: string; name: string };
+
+type Detection = {
+  source: "content" | "ocr" | "filename" | "none";
+  code: string | null;
+  subjectId: string | null;
+  subjectSlug: string | null;
+  subjectName: string | null;
+  semester: number | null;
+  unitNo: number | null;
+  categorySlug: string | null;
+  categoryGroup: string | null;
+  session: string | null;
+  suggestedTitle: string | null;
+  pageCount: number | null;
+  pagesWithText: number;
+  scanned: boolean;
+  confidence: number;
+  evidence: string[];
+  categoryCandidates: string[];
+};
+
+type Analysis = {
+  detection: Detection;
+  ocr: { scanned: boolean; attempted: boolean; succeeded: boolean; error: string | null };
+  textLength: number;
+};
 
 type Result = {
   duplicate?: boolean;
@@ -13,31 +39,110 @@ type Result = {
   pageCount?: number;
   message?: string;
   error?: string;
+  compression?: { status: string; originalBytes: number; sizeBytes: number; savingPercent: number; reason: string };
 };
 
-function guessCategory(fileName: string, categories: Category[]): string {
+type Extracted = {
+  text: string;
+  pageLines: string[];
+  pageCount: number;
+  pagesWithText: number;
+  images: string[];
+};
+
+type PdfPage = {
+  getViewport(params: { scale: number }): { width: number; height: number };
+  getTextContent(): Promise<{ items: { str?: string }[] }>;
+  render(params: { canvasContext: CanvasRenderingContext2D; viewport: unknown }): { promise: Promise<void> };
+};
+type PdfDocument = { numPages: number; getPage(n: number): Promise<PdfPage>; destroy(): Promise<void> };
+
+/**
+ * Reads the document in the browser before it is uploaded.
+ *
+ * The printable text layer is extracted with pdf.js (the same engine the reader
+ * uses), and a page image is rendered only when the pages turn out to be a scan
+ * with no text — that image is what the server-side OCR reads.
+ */
+async function extractForSend(file: File): Promise<Extracted> {
+  const pdfjs = (await import("pdfjs-dist")) as unknown as {
+    GlobalWorkerOptions: { workerSrc: string };
+    getDocument(options: unknown): { promise: Promise<PdfDocument>; destroy(): Promise<void> };
+  };
+  pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+  const data = new Uint8Array(await file.arrayBuffer());
+  const task = pdfjs.getDocument({ data, isEvalSupported: false, disableFontFace: true });
+  const doc = await task.promise;
+  const textParts: string[] = [];
+  const pageLines: string[] = [];
+  let pagesWithText = 0;
+  const images: string[] = [];
+
+  try {
+    const pages = Math.min(doc.numPages, 6);
+    for (let index = 1; index <= pages; index += 1) {
+      const page = await doc.getPage(index);
+      const content = await page.getTextContent();
+      const text = content.items
+        .map((item) => item.str ?? "")
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (text.length >= 20) pagesWithText += 1;
+      if (text) textParts.push(`[page ${index}] ${text}`);
+      if (index <= 2 && text.length > 25) {
+        for (const line of text.split(/(?<=[.:])\s/).slice(0, 30)) {
+          if (line.trim().length >= 8 && pageLines.length < 12) pageLines.push(line.trim());
+        }
+      }
+    }
+
+    // No text layer: render the first two pages so the server can OCR them.
+    if (textParts.join(" ").length < 200) {
+      for (let index = 1; index <= Math.min(doc.numPages, 2); index += 1) {
+        const page = await doc.getPage(index);
+        const viewport = page.getViewport({ scale: 1.6 });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        const context = canvas.getContext("2d");
+        if (!context) continue;
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: context, viewport }).promise;
+        images.push(canvas.toDataURL("image/jpeg", 0.82));
+      }
+    }
+
+    return {
+      text: textParts.join("\n").slice(0, 38_000),
+      pageLines,
+      pageCount: doc.numPages,
+      pagesWithText,
+      images,
+    };
+  } finally {
+    await task.destroy().catch(() => undefined);
+  }
+}
+
+function guessFromFileName(fileName: string, categories: Category[]): string {
   const name = fileName.toLowerCase();
-  const pick = (slug: string) => categories.find((entry) => entry.slug === slug)?.slug;
-  if (/pyq|previous|question paper|past paper|\bpaper\b/.test(name)) return pick("previous-year-papers") ?? "";
-  if (/lab|practical|experiment/.test(name)) return pick("lab-manual") ?? "";
-  if (/formula/.test(name)) return pick("formula-sheet") ?? "";
-  if (/important question|question bank|imp question/.test(name)) return pick("important-questions") ?? "";
-  if (/one page|revision|cheat sheet/.test(name)) return pick("one-page-notes") ?? "";
-  if (/note/.test(name)) return pick("unit-wise-notes") ?? pick("digital-notes") ?? "";
+  if (/pyq|previous|question paper|past paper/.test(name)) {
+    return categories.find((entry) => entry.slug === "previous-year-papers")?.slug ?? "";
+  }
+  if (/lab|practical|experiment/.test(name)) return categories.find((entry) => entry.slug === "lab-manual")?.slug ?? "";
+  if (/formula/.test(name)) return categories.find((entry) => entry.slug === "formula-sheet")?.slug ?? "";
+  if (/important question|question bank|imp question/.test(name)) {
+    return categories.find((entry) => entry.slug === "important-questions")?.slug ?? "";
+  }
+  if (/note/.test(name)) return categories.find((entry) => entry.slug === "unit-wise-notes")?.slug ?? "";
   return "";
 }
 
-function guessSubject(fileName: string, subjects: Subject[]): string {
-  const normalised = fileName.toUpperCase().replace(/[\s_-]/g, "");
-  const match = subjects.find((subject) => subject.code && normalised.includes(subject.code.replace(/[\s-]/g, "").toUpperCase()));
-  return match?.id ?? "";
-}
-
-function guessUnit(fileName: string): string {
-  const match = fileName.match(/\bunit\s*[-_ ]?(\d{1,2})\b/i);
-  if (!match) return "";
-  const value = Number(match[1]);
-  return value >= 1 && value <= 12 ? String(value) : "";
+function sizeLabel(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export default function SendForm({ subjects, categories }: { subjects: Subject[]; categories: Category[] }) {
@@ -52,6 +157,11 @@ export default function SendForm({ subjects, categories }: { subjects: Subject[]
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [analysing, setAnalysing] = useState(false);
+  const [analysisError, setAnalysisError] = useState("");
+  const [documentText, setDocumentText] = useState("");
+  const [pagesWithText, setPagesWithText] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const bySemester = useMemo(() => {
@@ -63,6 +173,48 @@ export default function SendForm({ subjects, categories }: { subjects: Subject[]
     }
     return [...groups.entries()].sort((a, b) => a[0] - b[0]);
   }, [subjects]);
+
+  function applyDetection(detection: Detection) {
+    if (detection.subjectId) setSubjectId(detection.subjectId);
+    if (detection.categorySlug && categories.some((entry) => entry.slug === detection.categorySlug)) {
+      setCategorySlug(detection.categorySlug);
+    }
+    if (detection.unitNo && detection.unitNo >= 1 && detection.unitNo <= 6) setUnitNo(String(detection.unitNo));
+    if (detection.suggestedTitle) setTitle(detection.suggestedTitle.slice(0, 180));
+    else if (detection.subjectName) setTitle(`${detection.subjectName}${detection.unitNo ? ` — Unit ${detection.unitNo}` : ""}`);
+  }
+
+  async function analyse(next: File) {
+    setAnalysing(true);
+    setAnalysis(null);
+    setAnalysisError("");
+    setDocumentText("");
+    try {
+      const extracted = await extractForSend(next);
+      setDocumentText(extracted.text);
+      setPagesWithText(extracted.pagesWithText);
+      const response = await fetch("/api/send/analyse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: next.name,
+          text: extracted.text,
+          pageLines: extracted.pageLines,
+          pageCount: extracted.pageCount,
+          pagesWithText: extracted.pagesWithText,
+          images: extracted.images,
+        }),
+      });
+      const data = (await response.json()) as Analysis & { error?: string };
+      if (!response.ok) throw new Error(data.error || "The document could not be read.");
+      setAnalysis(data);
+      applyDetection(data.detection);
+    } catch (caught) {
+      setAnalysisError(caught instanceof Error ? caught.message : "The document could not be read.");
+    } finally {
+      setAnalysing(false);
+    }
+  }
 
   function choose(next: File | null) {
     if (!next) return;
@@ -77,12 +229,10 @@ export default function SendForm({ subjects, categories }: { subjects: Subject[]
     setError("");
     setResult(null);
     setFile(next);
-    const guessedSubject = guessSubject(next.name, subjects);
-    if (guessedSubject) setSubjectId(guessedSubject);
-    const guessedCategory = guessCategory(next.name, categories);
-    if (guessedCategory) setCategorySlug(guessedCategory);
-    setUnitNo(guessUnit(next.name));
     setTitle(next.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim());
+    const fallbackCategory = guessFromFileName(next.name, categories);
+    if (fallbackCategory) setCategorySlug(fallbackCategory);
+    void analyse(next);
   }
 
   async function submit(event: React.FormEvent) {
@@ -103,6 +253,8 @@ export default function SendForm({ subjects, categories }: { subjects: Subject[]
     form.set("unitNo", unitNo);
     form.set("title", title);
     form.set("sourceUrl", sourceUrl);
+    form.set("documentText", documentText);
+    form.set("pagesWithText", String(pagesWithText));
 
     try {
       const data = await new Promise<Result>((resolve, reject) => {
@@ -131,6 +283,8 @@ export default function SendForm({ subjects, categories }: { subjects: Subject[]
       setFile(null);
       setTitle("");
       setSourceUrl("");
+      setAnalysis(null);
+      setDocumentText("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The upload failed.");
     } finally {
@@ -139,6 +293,7 @@ export default function SendForm({ subjects, categories }: { subjects: Subject[]
   }
 
   const subject = subjects.find((entry) => entry.id === subjectId);
+  const detection = analysis?.detection;
 
   return (
     <form onSubmit={submit} className="mt-6 space-y-5">
@@ -165,23 +320,90 @@ export default function SendForm({ subjects, categories }: { subjects: Subject[]
           onChange={(event) => choose(event.target.files?.[0] ?? null)}
         />
         <UploadCloud size={26} className="mx-auto text-primary" />
-        <p className="mt-2 text-sm font-medium">
-          {file ? file.name : "Drop a PDF here, or choose a file"}
-        </p>
+        <p className="mt-2 text-sm font-medium">{file ? file.name : "Drop a PDF here, or choose a file"}</p>
         <p className="mt-1 text-[0.72rem] text-muted">
-          {file ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : "PDF only · up to 20 MB · readable text preferred"}
+          {file ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : "PDF only · up to 20 MB · text and scans both accepted"}
         </p>
         <div className="mt-3 flex justify-center gap-2">
           <button type="button" onClick={() => inputRef.current?.click()} className="btn btn-secondary btn-sm">
             <FileUp size={13} /> Choose PDF
           </button>
           {file && (
-            <button type="button" onClick={() => setFile(null)} className="btn btn-ghost btn-sm">
+            <button
+              type="button"
+              onClick={() => {
+                setFile(null);
+                setAnalysis(null);
+                setDocumentText("");
+              }}
+              className="btn btn-ghost btn-sm"
+            >
               <X size={13} /> Remove
             </button>
           )}
         </div>
       </div>
+
+      {analysing && (
+        <p className="flex items-center gap-2 rounded-xl border border-line bg-paper px-4 py-3 text-xs text-muted">
+          <Loader2 size={14} className="animate-spin" /> Reading the document — text layer first, page OCR for scans…
+        </p>
+      )}
+
+      {analysisError && (
+        <p className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-xs text-danger">
+          The document could not be read automatically ({analysisError}). Choose the destination yourself; the file is
+          still validated before publication.
+        </p>
+      )}
+
+      {detection && (
+        <div className="rounded-2xl border border-primary/25 bg-mint/40 px-4 py-4 text-sm">
+          <p className="flex items-center gap-2 font-medium">
+            <ScanLine size={15} className="text-primary" /> Detected destination
+            <span className="ml-auto text-[0.68rem] font-normal text-muted">
+              {Math.round(detection.confidence * 100)}% confidence · read from{" "}
+              {detection.source === "content" ? "the document text" : detection.source === "ocr" ? "page OCR" : detection.source === "filename" ? "the filename" : "nothing usable"}
+            </span>
+          </p>
+          <p className="mt-1 text-[0.8rem]">
+            AKTU → B.Tech →{" "}
+            <strong>
+              {detection.code ?? "unknown code"}
+              {detection.subjectName ? ` ${detection.subjectName}` : ""}
+            </strong>
+            {detection.semester ? ` · Semester ${detection.semester}` : ""}
+            {detection.unitNo ? ` · Unit ${detection.unitNo}` : ""}
+            {detection.session ? ` · Session ${detection.session}` : ""} →{" "}
+            <strong>
+              {categories.find((entry) => entry.slug === detection.categorySlug)?.name ??
+                (detection.categorySlug ? detection.categorySlug.replace(/-/g, " ") : "unknown type")}
+            </strong>
+          </p>
+          <ul className="mt-2 space-y-0.5 text-[0.72rem] text-muted">
+            {detection.evidence.map((line) => (
+              <li key={line}>· {line}</li>
+            ))}
+            <li>
+              · {detection.pageCount ?? "?"} pages, {detection.pagesWithText} with a text layer
+              {analysis?.ocr.attempted
+                ? analysis.ocr.succeeded
+                  ? ", OCR read the scanned pages"
+                  : ", OCR could not read the scan"
+                : ""}
+            </li>
+          </ul>
+          {analysis?.ocr.error && <p className="mt-1 text-[0.7rem] text-danger">{analysis.ocr.error}</p>}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => applyDetection(detection)}>
+              <FileSearch size={13} /> Use detected destination
+            </button>
+            <span className="self-center text-[0.68rem] text-muted">
+              Check it before publishing; you can correct any field below.
+            </span>
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -278,7 +500,7 @@ export default function SendForm({ subjects, categories }: { subjects: Subject[]
       </div>
 
       <div className="rounded-xl border border-line bg-paper px-4 py-3 text-[0.75rem] leading-relaxed">
-        <p className="font-medium">Destination detected</p>
+        <p className="font-medium">Destination on publication</p>
         <p className="mt-1 text-muted">
           AKTU → B.Tech →{" "}
           {subject ? `${subject.code ?? "Subject"} ${subject.name} · Semester ${subject.semester}` : "choose a subject"}{" "}
@@ -286,8 +508,8 @@ export default function SendForm({ subjects, categories }: { subjects: Subject[]
           {unitNo ? ` → Unit ${unitNo}` : " → whole subject"}
         </p>
         <p className="mt-1 text-[0.68rem] text-muted">
-          Detected from the filename; correct it above if it is wrong. A filename that names a different paper code is
-          refused rather than filed under the wrong subject.
+          Read from the document itself, not just the filename. A document whose printed code contradicts the chosen
+          subject is refused rather than filed in the wrong place.
         </p>
       </div>
 
@@ -296,9 +518,7 @@ export default function SendForm({ subjects, categories }: { subjects: Subject[]
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
             <div className="h-full bg-primary transition-all" style={{ width: `${progress}%` }} />
           </div>
-          <p className="mt-1 text-[0.68rem] text-muted">
-            Uploading and validating… {progress}%
-          </p>
+          <p className="mt-1 text-[0.68rem] text-muted">Uploading, compressing and validating… {progress}%</p>
         </div>
       )}
 
@@ -311,6 +531,13 @@ export default function SendForm({ subjects, categories }: { subjects: Subject[]
             {result.duplicate ? "Already in the library" : "Published"}
           </p>
           <p className="mt-1 text-xs text-muted">{result.message}</p>
+          {result.compression && (
+            <p className="mt-1 text-[0.7rem] text-muted">
+              {result.compression.status === "compressed"
+                ? `Stored at ${sizeLabel(result.compression.sizeBytes)} instead of ${sizeLabel(result.compression.originalBytes)} (${result.compression.savingPercent}% smaller, lossless — text and diagrams unchanged).`
+                : result.compression.reason}
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             {result.url && (
               <a href={result.url} className="btn btn-primary btn-sm">
