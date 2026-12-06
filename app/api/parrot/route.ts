@@ -21,6 +21,7 @@ type TutorPayload = {
   message?: string;
   mode?: Mode;
   focus_topic?: string | null;
+  force_pdf?: boolean;
   asked_question_ids?: string[];
   question_id?: string;
   answer?: string;
@@ -528,7 +529,8 @@ export async function POST(request: Request) {
       // reply: a one-line explanation does not need a file.
       const workedProblems = (text.match(/^(?:#{2,3}\s*)?(?:problem|question|example)\s*\d+/gim) ?? []).length;
       const wantsPdf = text.length > 3200 || workedProblems >= 3;
-      if (library.length === 0 && wantsPdf && (await canGeneratePdf(learner?.id ?? null))) {
+      const forcePdf = payload.force_pdf === true;
+      if ((forcePdf || (library.length === 0 && wantsPdf)) && (await canGeneratePdf(learner?.id ?? null))) {
         try {
           const baseTitle =
             payload.document?.title ??
