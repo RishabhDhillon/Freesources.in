@@ -511,8 +511,9 @@ export async function POST(request: Request) {
 
       const result = await completeChat({
         temperature: 0.3,
+        maxTokens: 1200,
         messages: [
-          { role: "system", content: `${TUTOR_SYSTEM}\n\nThe student's request type: ${intent}. Produce a thorough, syllabus-aligned response in clean Markdown with headings. For notes requests include all required sections (syllabus id, unit-wise structure, definitions, algorithms/pseudocode, examples, complexity tables, exam concepts, likely question formats labelled as practice, summary, revision checklist). For formula requests produce a formula sheet. For PYQ practice, distinguish actual vs generated. Keep it dense and exam-focused.` },
+          { role: "system", content: `${TUTOR_SYSTEM}\n\nThe student's request type: ${intent}. Answer directly and concisely in clean Markdown. Do not pad with sections the student did not ask for. For notes requests, give unit-wise notes with definitions, key points, and exam tips only as needed. For formula requests, list the formulas with symbols and units. For PYQ practice, distinguish actual vs generated. Keep it dense and exam-focused. Prefer under 400 words unless the student explicitly asks for full notes.` },
           { role: "user", content: userContent },
         ],
       });

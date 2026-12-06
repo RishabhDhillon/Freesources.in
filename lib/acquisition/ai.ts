@@ -86,11 +86,13 @@ export async function completeChat(input: {
   tools?: ToolDefinition[];
   temperature?: number;
   json?: boolean;
+  maxTokens?: number;
 }): Promise<CompletionResult> {
   const body: Record<string, unknown> = {
     messages: input.messages,
     temperature: input.temperature ?? 0.2,
   };
+  if (input.maxTokens) body.max_tokens = input.maxTokens;
   if (input.tools?.length) {
     body.tools = input.tools;
     body.tool_choice = "auto";
