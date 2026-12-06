@@ -29,7 +29,7 @@ export default async function MyLearningPage() {
         <p className="mt-2 text-sm text-muted">
           Open any PDF and enter a name to start a learning profile. Browsing the library never needs one.
         </p>
-        <Link href="/subjects" className="btn btn-primary btn-sm mt-5">
+        <Link href="/universities/aktu" className="btn btn-primary btn-sm mt-5">
           Browse subjects
         </Link>
       </div>

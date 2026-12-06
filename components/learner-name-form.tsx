@@ -33,7 +33,7 @@ export default function LearnerNameForm({ next }: { next: string | null }) {
         });
       }
       if (next) window.location.href = next;
-      else router.push("/subjects");
+      else router.push("/universities/aktu");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not save your name.");
       setBusy(false);

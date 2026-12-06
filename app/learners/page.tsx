@@ -51,7 +51,7 @@ export default async function LearnersPage() {
           <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted">
             We do not invent learner names or numbers. The first student who opts in will appear here.
           </p>
-          <Link href="/subjects" className="btn btn-primary btn-sm mt-4">
+          <Link href="/universities/aktu" className="btn btn-primary btn-sm mt-4">
             Browse subjects
           </Link>
         </div>
