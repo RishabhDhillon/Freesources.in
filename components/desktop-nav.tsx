@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/pyqs", label: "PYQs" },
   { href: "/notes", label: "Notes" },
   { href: "/syllabus", label: "Syllabus" },
+  { href: "/learners", label: "Our Learners" },
 ];
 
 export default function DesktopNav() {

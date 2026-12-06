@@ -68,6 +68,24 @@ function stripTraceEntries() {
   if (edited > 0) console.log(`stripped better-sqlite3 from ${edited} trace manifest(s)`);
 }
 
+/**
+ * The PDF reader renders with pdf.js in the browser, which needs its worker as
+ * a same-origin static asset. It is copied from the installed package at build
+ * time so the 1.3 MB vendor file is not kept in the repository.
+ */
+function copyPdfWorker() {
+  const source = path.join(root, "node_modules", "pdfjs-dist", "build", "pdf.worker.min.mjs");
+  if (!fs.existsSync(source)) {
+    console.warn("pdf.worker.min.mjs is missing from pdfjs-dist; the reader will fail to render");
+    return;
+  }
+  const targetDir = path.join(root, "public");
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.copyFileSync(source, path.join(targetDir, "pdf.worker.min.mjs"));
+  console.log("copied pdf.worker.min.mjs into public/");
+}
+
+copyPdfWorker();
 run(["next", "build"]);
 stripNativeSqlite();
 stripTraceEntries();

@@ -17,9 +17,16 @@ const LINKS = [
   { href: "/pyqs", label: "Previous year papers" },
   { href: "/notes", label: "Notes" },
   { href: "/syllabus", label: "Syllabus" },
+  { href: "/learners", label: "Our Learners" },
   { href: "/community", label: "Community" },
   { href: "/request", label: "Request a resource" },
   { href: "/support", label: "Report / support" },
+];
+
+const ACCOUNT_LINKS = [
+  { href: "/my-learning", label: "My Learning" },
+  { href: "/my-learning#bookmarks", label: "Bookmarks" },
+  { href: "/profile", label: "Profile" },
 ];
 
 export default function MobileNav({ user }: { user: NavUser }) {
@@ -95,9 +102,19 @@ export default function MobileNav({ user }: { user: NavUser }) {
               </Link>
               {user ? (
                 <>
-                  <Link href={user.role === "admin" ? "/admin" : "/dashboard"} className="btn btn-secondary w-full">
-                    {user.role === "admin" ? "Admin dashboard" : "My dashboard"}
-                  </Link>
+                  <p className="mt-2 px-2 text-[0.68rem] uppercase tracking-wide text-muted">
+                    Signed in as {user.name}
+                  </p>
+                  {user.role === "admin" && (
+                    <Link href="/admin" className="btn btn-secondary w-full">
+                      Admin dashboard
+                    </Link>
+                  )}
+                  {ACCOUNT_LINKS.map((link) => (
+                    <Link key={link.href} href={link.href} className="btn btn-secondary w-full">
+                      {link.label}
+                    </Link>
+                  ))}
                   <form action="/api/auth/logout" method="post">
                     <button className="btn btn-ghost w-full" type="submit">
                       Log out
@@ -105,14 +122,9 @@ export default function MobileNav({ user }: { user: NavUser }) {
                   </form>
                 </>
               ) : (
-                <>
-                  <Link href="/login" className="btn btn-secondary w-full">
-                    Log in
-                  </Link>
-                  <Link href="/signup" className="btn btn-ghost w-full">
-                    Create an account
-                  </Link>
-                </>
+                <Link href="/login" className="btn btn-secondary w-full">
+                  Log in with Google
+                </Link>
               )}
             </div>
 

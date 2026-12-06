@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { createSession, getCurrentUser } from "@/lib/auth";
+import { one } from "@/lib/db";
 import { clientIp, fail, guardOrigin, rateLimit } from "@/lib/http";
 import {
   cleanName,
@@ -15,7 +16,7 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function payload(profile: LearnerProfile | null) {
+function payload(profile: LearnerProfile | null, googleLinked = false) {
   return {
     name: profile?.displayName ?? null,
     publicListing: profile?.publicListing ?? false,
@@ -23,6 +24,7 @@ function payload(profile: LearnerProfile | null) {
     branch: profile?.branch ?? null,
     semester: profile?.semester ?? null,
     joined: profile?.createdAt ?? null,
+    googleLinked,
   };
 }
 
@@ -39,7 +41,10 @@ export async function GET() {
     language: "en",
     createdAt: "",
   };
-  return NextResponse.json(payload(profile), { headers: { "Cache-Control": "no-store" } });
+  const linked = await one<{ google_sub: string | null }>("SELECT google_sub FROM users WHERE id = ?", [user.id]);
+  return NextResponse.json(payload(profile, Boolean(linked?.google_sub)), {
+    headers: { "Cache-Control": "no-store" },
+  });
 }
 
 export async function POST(request: Request) {
@@ -85,6 +90,7 @@ export async function PATCH(request: Request) {
   if (!user) return fail("Create a profile first.", 401);
 
   let body: {
+    displayName?: unknown;
     publicListing?: unknown;
     course?: unknown;
     branch?: unknown;
@@ -100,15 +106,29 @@ export async function PATCH(request: Request) {
   if (body.clearHistory === true) await clearLearningHistory(user.id);
 
   const semester = body.semester === undefined ? undefined : body.semester === null ? null : Number(body.semester);
-  const profile = await updateLearner(user.id, {
-    publicListing: body.publicListing === undefined ? undefined : body.publicListing === true,
-    course: body.course === undefined ? undefined : body.course === null ? null : cleanName(body.course),
-    branch: body.branch === undefined ? undefined : body.branch === null ? null : cleanName(body.branch),
-    semester: semester === undefined || semester === null ? semester : Number.isFinite(semester) ? clampSemester(semester) : null,
-  });
+  let profile: LearnerProfile | null;
+  try {
+    profile = await updateLearner(user.id, {
+      displayName: body.displayName === undefined ? undefined : String(body.displayName),
+      publicListing: body.publicListing === undefined ? undefined : body.publicListing === true,
+      course: body.course === undefined ? undefined : body.course === null ? null : cleanName(body.course),
+      branch: body.branch === undefined ? undefined : body.branch === null ? null : cleanName(body.branch),
+      semester:
+        semester === undefined || semester === null
+          ? semester
+          : Number.isFinite(semester)
+            ? clampSemester(semester)
+            : null,
+    });
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : "Could not save that change.", 400);
+  }
 
   if (!profile) return fail("No profile found for this session.", 404);
-  return NextResponse.json(payload(profile), { headers: { "Cache-Control": "no-store" } });
+  const linked = await one<{ google_sub: string | null }>("SELECT google_sub FROM users WHERE id = ?", [user.id]);
+  return NextResponse.json(payload(profile, Boolean(linked?.google_sub)), {
+    headers: { "Cache-Control": "no-store" },
+  });
 }
 
 function clampSemester(value: number): number {

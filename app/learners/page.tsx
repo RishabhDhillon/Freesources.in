@@ -26,12 +26,12 @@ export default async function LearnersPage() {
         <div>
           <h1 className="text-3xl font-semibold">Our Learners</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-            Students who study with OKNotes and chose to have their name listed. Listing is optional and can be turned
-            off at any time from{" "}
-            <Link href="/my-learning" className="text-primary hover:underline">
-              My Learning
+            Students who signed in to OKNotes. A display name is listed here automatically when a profile is created,
+            and can be hidden or changed at any time from{" "}
+            <Link href="/profile" className="text-primary hover:underline">
+              your profile
             </Link>
-            .
+            . Only the display name and any course or branch a student adds are shown — never an email address.
           </p>
         </div>
       </div>
@@ -47,12 +47,12 @@ export default async function LearnersPage() {
 
       {learners.length === 0 ? (
         <div className="mt-10 rounded-2xl border border-dashed border-line bg-paper p-8 text-center">
-          <p className="text-sm font-medium">Nobody has chosen to be listed yet.</p>
+          <p className="text-sm font-medium">Nobody has joined the community listing yet.</p>
           <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted">
-            We do not invent learner names or numbers. The first student who opts in will appear here.
+            We do not invent learner names or numbers. The first student who creates a profile will appear here.
           </p>
-          <Link href="/universities/aktu" className="btn btn-primary btn-sm mt-4">
-            Browse subjects
+          <Link href="/login" className="btn btn-primary btn-sm mt-4">
+            Create your profile
           </Link>
         </div>
       ) : (
@@ -77,6 +77,16 @@ export default async function LearnersPage() {
           ))}
         </ul>
       )}
+
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-4">
+        <div>
+          <p className="text-sm font-medium">Studying this semester?</p>
+          <p className="mt-0.5 text-xs text-muted">Your name joins this page automatically. You can hide it whenever you want.</p>
+        </div>
+        <Link href="/login" className="btn btn-primary btn-sm">
+          Join with Google
+        </Link>
+      </div>
     </div>
   );
 }

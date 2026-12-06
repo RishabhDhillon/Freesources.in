@@ -5,6 +5,7 @@ import LearnerSettings from "@/components/learner-settings";
 import { getCurrentUser } from "@/lib/auth";
 import { getLearningHistory, getLearner } from "@/lib/learners";
 import { readUsage, limits } from "@/lib/ai-quota";
+import { one } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -37,14 +38,19 @@ export default async function MyLearningPage() {
   }
 
   const profile = await getLearner(user.id);
-  const [history, usage] = await Promise.all([getLearningHistory(user.id), readUsage(user.id)]);
+  const [history, usage, linked] = await Promise.all([
+    getLearningHistory(user.id),
+    readUsage(user.id),
+    one<{ google_sub: string | null }>("SELECT google_sub FROM users WHERE id = ?", [user.id]),
+  ]);
   const config = limits();
+  const googleLinked = Boolean(linked?.google_sub);
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-12">
       <h1 className="text-3xl font-semibold">My Learning</h1>
       <p className="mt-1 text-sm text-muted">
-        {profile ? `Signed in as ${profile.displayName}` : user.name} · this device only
+        {profile ? `Signed in as ${profile.displayName}` : user.name} · {googleLinked ? "synced to your Google account" : "this browser only"}
       </p>
 
       <section className="mt-8 grid gap-4 md:grid-cols-2">
@@ -84,7 +90,7 @@ export default async function MyLearningPage() {
           )}
         </div>
 
-        <div className="rounded-xl border border-line bg-surface p-4">
+        <div id="bookmarks" className="scroll-mt-28 rounded-xl border border-line bg-surface p-4">
           <h2 className="text-sm font-semibold">Bookmarks</h2>
           {history.bookmarks.length === 0 ? (
             <p className="mt-2 text-xs text-muted">Bookmark a resource from its detail page.</p>
@@ -99,7 +105,7 @@ export default async function MyLearningPage() {
           )}
         </div>
 
-        <div className="rounded-xl border border-line bg-surface p-4">
+        <div id="usage" className="scroll-mt-28 rounded-xl border border-line bg-surface p-4">
           <h2 className="text-sm font-semibold">This month with Parrot AI</h2>
           <dl className="mt-3 space-y-1.5 text-xs">
             <div className="flex justify-between">
@@ -127,7 +133,7 @@ export default async function MyLearningPage() {
         </div>
       </section>
 
-      {profile && <LearnerSettings profile={profile} />}
+      {profile && <LearnerSettings profile={profile} googleLinked={googleLinked} />}
     </div>
   );
 }

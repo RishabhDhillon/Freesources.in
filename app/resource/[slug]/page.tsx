@@ -164,17 +164,30 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
                     Open in new tab <ExternalLink size={12} />
                   </a>
                 </div>
-                <div className="overflow-hidden rounded-xl border border-line bg-surface-2">
-                  <iframe
-                    src={`/api/preview/${primary.id}#toolbar=1&navpanes=0`}
-                    title={`Preview of ${resource.title}`}
-                    className="h-[420px] w-full sm:h-[560px]"
-                    loading="lazy"
-                  />
+                <div className="rounded-xl border border-line bg-surface p-5">
+                  <h3 className="text-base font-semibold">Read it with Parrot AI</h3>
+                  <p className="mt-1.5 max-w-2xl text-[0.82rem] leading-relaxed text-muted">
+                    The OKNotes reader shows the document with page controls, zoom and full-screen, and keeps Parrot
+                    beside it. Parrot receives the page you are on and anything you select, so “explain this” refers to
+                    the actual passage.
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <Link href={`/read/${primary.id}`} className="btn btn-primary btn-sm">
+                      Open the reader
+                    </Link>
+                    <a
+                      href={`/api/preview/${primary.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-ghost btn-sm"
+                    >
+                      Open the PDF only <ExternalLink size={12} />
+                    </a>
+                  </div>
                 </div>
                 <p className="mt-2 text-[0.7rem] text-muted">
-                  Preview may not render on every mobile browser. Use the download button to open it in your PDF
-                  reader.
+                  The reader needs a free learner profile so your page context and history stay together. The PDF
+                  itself always remains downloadable.
                 </p>
               </section>
             ) : (
@@ -242,12 +255,10 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
                       <Download size={16} /> Download PDF
                     </a>
                     <a
-                      href={`/api/preview/${primary.id}`}
-                      target="_blank"
-                      rel="noreferrer"
+                      href={`/read/${primary.id}`}
                       className="btn btn-secondary mt-2 w-full"
                     >
-                      <ExternalLink size={15} /> Preview file
+                      <ExternalLink size={15} /> Read with Parrot
                     </a>
                   </>
                 ) : (

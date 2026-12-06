@@ -187,6 +187,14 @@ function sectionForResource(categorySlug: string, groupSlug: string): CatalogueS
   return "other";
 }
 
+/**
+ * The student-facing section a raw category slug appears under. Used by
+ * Send to OKNotes so the link it returns is a page that really lists the file.
+ */
+export function publicSectionForCategory(categorySlug: string, groupSlug: string): CatalogueSection {
+  return sectionForResource(categorySlug, groupSlug);
+}
+
 function sectionForSheet(kind: string): CatalogueSection {
   if (kind === "one-page-notes") return "one-page-notes";
   if (kind === "formula-sheet") return "formula-sheets";

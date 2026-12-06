@@ -154,3 +154,9 @@ export async function recordPdf(userId: string | null): Promise<void> {
   if (!userId) return;
   await bump(userId, "pdfs");
 }
+
+/** Counts an image the student attached to a Parrot question. */
+export async function recordImage(userId: string | null, count = 1): Promise<void> {
+  if (!userId) return;
+  for (let index = 0; index < Math.min(count, 3); index += 1) await bump(userId, "images");
+}

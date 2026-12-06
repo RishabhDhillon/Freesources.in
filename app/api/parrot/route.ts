@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 
 import { clientIp, fail, guardOrigin, rateLimit } from "@/lib/http";
-import { canGeneratePdf, consumeRequest, readUsage, recordPdf, recordTokens, limits } from "@/lib/ai-quota";
+import { canGeneratePdf, consumeRequest, recordImage, recordPdf, recordTokens } from "@/lib/ai-quota";
 import { getCurrentUser } from "@/lib/auth";
 import { cleanChatText } from "@/lib/chat-format";
-import { aiConfig, completeChat } from "@/lib/acquisition/ai";
+import { aiConfig, completeChat, type ContentPart } from "@/lib/acquisition/ai";
 import { webSearch } from "@/lib/acquisition/providers";
 import { buildParrotPdf } from "@/lib/parrot-pdf";
 import { publishCatalogPdf } from "@/lib/catalogue-publish";
+import { storePdfBuffer } from "@/lib/storage";
 import { findSubjectInText, getSubjectCatalogue, type CatalogueItem } from "@/lib/catalogue";
 import { resolveParrotPage, type ParrotPageContext } from "@/lib/parrot-context";
 
@@ -34,7 +35,60 @@ type TutorPayload = {
   /** Page of the PDF the student is reading, and any text they selected. */
   page_number?: number | null;
   selected_text?: string | null;
+  /** The document open in the reader, with the page's extracted text. */
+  document?: {
+    id?: string;
+    title?: string;
+    subject?: string;
+    code?: string | null;
+    semester?: string | number | null;
+    unit?: number | null;
+    category?: string | null;
+  } | null;
+  document_page_text?: string | null;
+  /** Private study material attached to this question; never published. */
+  attachments?: { name?: string; mime_type?: string; data_url?: string; text?: string }[] | null;
 };
+
+type PreparedAttachment = { name: string; kind: "image" | "pdf"; dataUrl?: string; text?: string };
+
+/**
+ * Validates attachments before they reach a provider: at most three files, a
+ * real image data URL, or text already extracted from a PDF in the browser.
+ * Chat attachments are never stored in the public library.
+ */
+function prepareAttachments(input: TutorPayload["attachments"]): {
+  attachments: PreparedAttachment[];
+  error: string | null;
+} {
+  if (!input || !Array.isArray(input) || input.length === 0) return { attachments: [], error: null };
+  if (input.length > 3) return { attachments: [], error: "Attach at most 3 files to one question." };
+
+  const out: PreparedAttachment[] = [];
+  for (const raw of input) {
+    const name = String(raw?.name ?? "attachment")
+      .replace(/[^\w.\- ]+/g, "_")
+      .slice(0, 120);
+    const dataUrl = typeof raw?.data_url === "string" ? raw.data_url : "";
+    const text = typeof raw?.text === "string" ? raw.text : "";
+
+    if (dataUrl) {
+      const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
+      if (!match) return { attachments: [], error: "One attachment is not a supported image (PNG, JPEG, WebP or GIF)." };
+      const bytes = Math.floor((match[2].length * 3) / 4);
+      if (bytes > 4 * 1024 * 1024) return { attachments: [], error: `${name} is larger than 4 MB.` };
+      out.push({ name, kind: "image", dataUrl });
+    } else if (text.trim()) {
+      out.push({ name, kind: "pdf", text: text.slice(0, 12_000) });
+    } else {
+      return {
+        attachments: [],
+        error: `${name} has no readable text. A scanned PDF needs OCR before Parrot can read it.`,
+      };
+    }
+  }
+  return { attachments: out, error: null };
+}
 
 type ApiReply = {
   text?: string;
@@ -187,6 +241,24 @@ function contextLine(p: TutorPayload, page: ParrotPageContext | null): string {
       `Text the student selected in that PDF, between <<< and >>>: <<<${selection.replace(/</g, "(").replace(/>/g, ")")}>>>`,
     );
   }
+
+  // Facts about the open document come from the reader, and the page text is
+  // what the student is actually looking at. Answers about "this page" must be
+  // grounded in it rather than in generic knowledge.
+  const open = p.document;
+  if (open?.title) {
+    const meta = [open.subject, open.code, open.semester ? `semester ${open.semester}` : null, open.unit ? `unit ${open.unit}` : null, open.category]
+      .filter(Boolean)
+      .join(", ");
+    reader.push(`The student has the document "${open.title}" open in the OKNotes PDF reader${meta ? ` (${meta})` : ""}.`);
+  }
+  const pageText = typeof p.document_page_text === "string" ? p.document_page_text.trim().slice(0, 7000) : "";
+  if (pageText) {
+    reader.push(
+      `Text physically on that page, between [[[ and ]]]: [[[${pageText.replace(/\[/g, "(").replace(/\]/g, ")")}]]]`,
+    );
+  }
+
   // Verified page facts come from the catalogue, not from the model guessing.
   return [line, page?.line ?? "", reader.join(" ")].filter(Boolean).join(" ");
 }
@@ -301,8 +373,12 @@ export async function POST(request: Request) {
   if (!body.payload || typeof body.payload !== "object") return fail("Missing Parrot request payload.", 400);
   const payload = body.payload as TutorPayload;
 
+  const prepared = prepareAttachments(payload.attachments);
+  if (prepared.error) return fail(prepared.error, 413);
+
   const serialized = JSON.stringify(payload);
-  if (serialized.length > 20_000) return fail("That message is too long.", 413);
+  const sizeLimit = prepared.attachments.length > 0 ? 14_000_000 : 20_000;
+  if (serialized.length > sizeLimit) return fail("That message is too long.", 413);
 
   // The AI budget belongs to the profile, and it is charged here — before any
   // provider call — so a modified client cannot get an unpaid answer.
@@ -329,6 +405,24 @@ export async function POST(request: Request) {
     const topic = typeof payload.focus_topic === "string" ? payload.focus_topic.trim() : "";
     // Resolved from the real route against the catalogue; never guessed.
     const pageContext = await resolveParrotPage(payload.page, payload.page_title);
+
+    const images = prepared.attachments.filter((item) => item.kind === "image");
+    if (images.length > 0) await recordImage(learner?.id ?? null, images.length);
+    const attachmentText = prepared.attachments
+      .filter((item) => item.kind === "pdf")
+      .map(
+        (item) =>
+          `Attached PDF "${item.name}", text between <<< and >>>: <<<${(item.text ?? "").replace(/</g, "(").replace(/>/g, ")")}>>>`,
+      )
+      .join("\n\n");
+    const prompt = [contextLine(payload, pageContext), attachmentText, message].filter(Boolean).join("\n\n");
+    const userContent: string | ContentPart[] =
+      images.length > 0
+        ? [
+            { type: "text", text: prompt },
+            ...images.map((item) => ({ type: "image_url" as const, image_url: { url: item.dataUrl ?? "" } })),
+          ]
+        : prompt;
 
     if (!configured()) {
       return NextResponse.json(
@@ -363,7 +457,7 @@ export async function POST(request: Request) {
           temperature: 0.4,
           messages: [
             { role: "system", content: `${TUTOR_SYSTEM}\n\nGenerate ONE multiple-choice quiz question aligned to the student's syllabus. Return JSON only: {"text": short intro, "question": {"id": unique string, "type": "multiple_choice", "stem": question text, "options": [4 option strings]}}. Do not reveal the correct answer.` },
-            { role: "user", content: `${contextLine(payload, pageContext)}\n${message}` },
+            { role: "user", content: userContent },
           ],
         });
         await recordTokens(learner?.id ?? null, result.usage);
@@ -381,7 +475,7 @@ export async function POST(request: Request) {
           temperature: 0.3,
           messages: [
             { role: "system", content: `${TUTOR_SYSTEM}\n\nCreate a focused revision/study plan. Return JSON only: {"text": short intro, "plan": {"items": [{"title": string, "detail": string}, ...]}} with 4-7 items.` },
-            { role: "user", content: `${contextLine(payload, pageContext)}\n${message}` },
+            { role: "user", content: userContent },
           ],
         });
         await recordTokens(learner?.id ?? null, result.usage);
@@ -419,7 +513,7 @@ export async function POST(request: Request) {
         temperature: 0.3,
         messages: [
           { role: "system", content: `${TUTOR_SYSTEM}\n\nThe student's request type: ${intent}. Produce a thorough, syllabus-aligned response in clean Markdown with headings. For notes requests include all required sections (syllabus id, unit-wise structure, definitions, algorithms/pseudocode, examples, complexity tables, exam concepts, likely question formats labelled as practice, summary, revision checklist). For formula requests produce a formula sheet. For PYQ practice, distinguish actual vs generated. Keep it dense and exam-focused.` },
-          { role: "user", content: `${contextLine(payload, pageContext)}\n${message}` },
+          { role: "user", content: userContent },
         ],
       });
       await recordTokens(learner?.id ?? null, result.usage);
@@ -429,9 +523,18 @@ export async function POST(request: Request) {
       // repeat question does not create a second copy of the same material.
       let pdfKey: string | null = null;
       let publication: ApiReply["publication"] = null;
-      if (library.length === 0 && (await canGeneratePdf(learner?.id ?? null))) {
+      // A PDF is produced for long, multi-part answers, not for every short
+      // reply: a one-line explanation does not need a file.
+      const workedProblems = (text.match(/^(?:#{2,3}\s*)?(?:problem|question|example)\s*\d+/gim) ?? []).length;
+      const wantsPdf = text.length > 3200 || workedProblems >= 3;
+      if (library.length === 0 && wantsPdf && (await canGeneratePdf(learner?.id ?? null))) {
         try {
-          const title = topic ? `${topic} — ${MODE_TITLE[mode] ?? "Study Notes"}` : `${matchedSubject?.name ?? "Study Notes"} — ${MODE_TITLE[mode] ?? "Study Notes"}`;
+          const baseTitle =
+            payload.document?.title ??
+            (topic
+              ? `${topic} — ${MODE_TITLE[mode] ?? "Study Notes"}`
+              : `${matchedSubject?.name ?? "Study Notes"} — ${MODE_TITLE[mode] ?? "Study Notes"}`);
+          const title = payload.document?.title ? `${baseTitle} — Parrot answer` : baseTitle;
           const pdfBytes = await buildParrotPdf({
             title,
             subtitle: contextLine(payload, pageContext) || undefined,
@@ -471,7 +574,11 @@ export async function POST(request: Request) {
             await recordPdf(learner?.id ?? null);
             if (!published.published) console.warn("[parrot] catalogue publication failed:", published.reason);
           } else {
-            console.warn("[parrot] no subject matched; PDF not catalogued");
+            // No catalogue subject matched: the student still gets the file, but
+            // nothing is filed into a subject it does not belong to.
+            const stored = await storePdfBuffer(bytes, `${title}.pdf`);
+            pdfKey = stored.storageKey;
+            await recordPdf(learner?.id ?? null);
           }
         } catch (e) {
           console.warn("[parrot] pdf generation failed:", e instanceof Error ? e.message : e);

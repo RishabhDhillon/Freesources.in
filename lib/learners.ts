@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { all, one, run } from "./db";
+import type { GoogleIdentity } from "./oauth";
 
 /**
  * Name-only learner profiles.
@@ -59,8 +60,10 @@ export async function createLearner(name: string): Promise<LearnerProfile> {
     displayName,
     GUEST_PASSWORD,
   ]);
+  // Signing up lists the display name in Our Learners automatically; the
+  // student is told this on the form and can hide it from their profile.
   await run(
-    "INSERT INTO learner_profiles (user_id, display_name) VALUES (?, ?)",
+    "INSERT INTO learner_profiles (user_id, display_name, public_listing) VALUES (?, ?, 1)",
     [id, displayName],
   );
 
@@ -99,10 +102,29 @@ export async function getLearner(userId: string): Promise<LearnerProfile | null>
 
 export async function updateLearner(
   userId: string,
-  patch: { publicListing?: boolean; course?: string | null; branch?: string | null; semester?: number | null; language?: string },
+  patch: {
+    displayName?: string;
+    publicListing?: boolean;
+    course?: string | null;
+    branch?: string | null;
+    semester?: number | null;
+    language?: string;
+  },
 ): Promise<LearnerProfile | null> {
   const current = await getLearner(userId);
   if (!current) return null;
+
+  if (patch.displayName !== undefined) {
+    const next = cleanName(patch.displayName);
+    if (!nameLooksUsable(next)) throw new Error("Please enter a display name of at least two letters.");
+    await run("UPDATE learner_profiles SET display_name = ?, updated_at = datetime('now') WHERE user_id = ?", [
+      next,
+      userId,
+    ]);
+    // Keep the underlying account name in step so headers and greetings match.
+    await run("UPDATE users SET name = ? WHERE id = ?", [next, userId]);
+  }
+
   await run(
     `UPDATE learner_profiles
         SET public_listing = ?, course = ?, branch = ?, semester = ?, language = ?, updated_at = datetime('now')
@@ -191,6 +213,92 @@ export async function clearLearningHistory(userId: string): Promise<void> {
   await run("DELETE FROM learner_events WHERE user_id = ?", [userId]);
   await run("DELETE FROM learner_bookmarks WHERE user_id = ?", [userId]);
   await run("DELETE FROM learner_ai_usage WHERE user_id = ?", [userId]);
+}
+
+export type GoogleSignInResult = {
+  userId: string;
+  profile: LearnerProfile;
+  /** True when Google returned no usable display name and one must be asked for. */
+  needsName: boolean;
+  /** True when an existing guest profile was upgraded instead of duplicated. */
+  linkedGuest: boolean;
+};
+
+/**
+ * Signs a student in with Google.
+ *
+ * The order matters: an existing Google identity is reused first; then the
+ * current guest session is upgraded in place (so bookmarks, downloads and AI
+ * history survive); then an existing account with the same verified email; only
+ * then is a new account created. No duplicate profiles are made for a student
+ * who already has one.
+ */
+export async function signInWithGoogle(
+  identity: GoogleIdentity,
+  currentUserId: string | null,
+): Promise<GoogleSignInResult> {
+  const email = identity.emailVerified ? identity.email : "";
+  const providedName = cleanName(identity.name ?? "");
+  const usableName = nameLooksUsable(providedName) ? providedName : "";
+
+  let userId: string | null = null;
+  let linkedGuest = false;
+
+  const bySub = await one<{ id: string }>("SELECT id FROM users WHERE google_sub = ?", [identity.sub]);
+  if (bySub) userId = bySub.id;
+
+  if (!userId && currentUserId) {
+    await run("UPDATE users SET google_sub = ? WHERE id = ? AND google_sub IS NULL", [identity.sub, currentUserId]);
+    userId = currentUserId;
+    linkedGuest = true;
+  }
+
+  if (!userId && email) {
+    const byEmail = await one<{ id: string }>("SELECT id FROM users WHERE lower(email) = ?", [email]);
+    if (byEmail) {
+      await run("UPDATE users SET google_sub = ? WHERE id = ?", [identity.sub, byEmail.id]);
+      userId = byEmail.id;
+    }
+  }
+
+  if (!userId) {
+    const id = randomUUID();
+    await run(
+      "INSERT INTO users (id, email, name, password_hash, role, google_sub) VALUES (?, ?, ?, ?, 'student', ?)",
+      [id, email || `google-${id}@guest.oknotes.in`, usableName || "Student", GUEST_PASSWORD, identity.sub],
+    );
+    userId = id;
+  }
+
+  // Upgrade a guest's placeholder address only when the verified address is free.
+  if (linkedGuest && email) {
+    const taken = await one("SELECT id FROM users WHERE lower(email) = ? AND id <> ?", [email, userId]);
+    if (!taken) await run("UPDATE users SET email = ? WHERE id = ?", [email, userId]);
+  }
+
+  let profile = await getLearner(userId);
+  if (!profile) {
+    await run("INSERT INTO learner_profiles (user_id, display_name, public_listing) VALUES (?, ?, 1)", [
+      userId,
+      usableName || "Student",
+    ]);
+    profile = await getLearner(userId);
+  } else if (!nameLooksUsable(profile.displayName) && usableName) {
+    await run("UPDATE learner_profiles SET display_name = ?, updated_at = datetime('now') WHERE user_id = ?", [
+      usableName,
+      userId,
+    ]);
+    await run("UPDATE users SET name = ? WHERE id = ?", [usableName, userId]);
+    profile = await getLearner(userId);
+  }
+
+  if (!profile) throw new Error("The learner profile could not be created.");
+  return {
+    userId,
+    profile,
+    needsName: !nameLooksUsable(profile.displayName) || profile.displayName === "Student",
+    linkedGuest,
+  };
 }
 
 export type PublicLearner = { displayName: string; course: string | null; branch: string | null; semester: number | null; joined: string };

@@ -9,8 +9,11 @@ import { aiProviderInfo, resolveAiEndpoint } from "./providers";
  * any compatible gateway by changing AI_BASE_URL / AI_MODEL. Keys stay server-side.
  */
 
+/** Multimodal content parts, as accepted by OpenAI-compatible endpoints. */
+export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+
 export type ChatMessage =
-  | { role: "system" | "user"; content: string }
+  | { role: "system" | "user"; content: string | ContentPart[] }
   | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
   | { role: "tool"; content: string; tool_call_id: string };
 

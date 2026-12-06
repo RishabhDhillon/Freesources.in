@@ -39,3 +39,6 @@ db/*.backup-*.db
 
 # Local wrangler tail capture
 .tail.log
+
+# pdf.js worker: copied from node_modules by scripts/build-worker.mjs
+public/pdf.worker.min.mjs

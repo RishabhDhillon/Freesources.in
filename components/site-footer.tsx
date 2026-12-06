@@ -11,6 +11,7 @@ const COLUMNS = [
       { href: "/universities", label: "Universities" },
       { href: "/resources", label: "All resources" },
       { href: "/pyqs", label: "Previous year papers" },
+      { href: "/aktu-semester-3", label: "AKTU semester 3" },
       { href: "/notes", label: "Notes" },
       { href: "/syllabus", label: "Syllabus" },
     ],
@@ -18,6 +19,7 @@ const COLUMNS = [
   {
     title: "Participate",
     links: [
+      { href: "/send", label: "Send to OKNotes" },
       { href: "/contribute", label: "Contribute resources" },
       { href: "/request", label: "Request a resource" },
       { href: "/community", label: "Community" },
