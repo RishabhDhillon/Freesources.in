@@ -32,16 +32,27 @@ const papers = manifest.papers.map((paper) => {
 
 const subjects = new Map();
 for (const row of papers) {
-  const key = row.code;
+  const key = row.subjectSlug;
   if (!subjects.has(key)) {
-    subjects.set(key, { code: key, printed: new Set(), sessions: new Set(), papers: [], semester: 0, title: "" });
+    subjects.set(key, {
+      slug: key,
+      code: "",
+      printed: new Set(),
+      bSessions: new Set(),
+      kSessions: new Set(),
+      papers: [],
+      semester: 0,
+      title: "",
+    });
   }
   const entry = subjects.get(key);
   entry.printed.add(row.printedCode);
-  entry.sessions.add(row.session);
+  if (String(row.printedCode).startsWith("K")) entry.kSessions.add(row.session);
+  else entry.bSessions.add(row.session);
   entry.papers.push(row);
   entry.semester = Number((String(row.subjectSlug).match(/sem(\d)/) ?? [])[1] ?? 0);
   entry.title = String(row.title).replace(/^AKTU\s+\S+\s+/, "").replace(/\s+—\s+Previous Year Paper.*$/, "");
+  if (!entry.code) entry.code = String(row.title).split(" ")[1] ?? "";
 }
 
 const rows = [...subjects.values()].sort((a, b) => a.semester - b.semester || a.code.localeCompare(b.code));
@@ -64,23 +75,21 @@ lines.push(`- Second scans of an already-published paper: ${withheld.alternates.
 lines.push("");
 lines.push("## Per subject");
 lines.push("");
-lines.push("| Sem | Course | Title | Printed code(s) | Scheme | Sessions covered | Papers | Missing sessions |");
-lines.push("| --- | --- | --- | --- | --- | --- | --- | --- |");
+lines.push("| Sem | Course | Title | Subject slug | Printed code(s) | B-series sessions | K-series sessions | Papers | Missing B sessions |");
+lines.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
 for (const entry of rows) {
-  const isK = [...entry.printed].some((code) => code.startsWith("K"));
-  const expected = isK ? K_SERIES_SESSIONS : B_SERIES_SESSIONS;
-  const missing = expected.filter((s) => !entry.sessions.has(s));
+  const missing = B_SERIES_SESSIONS.filter((s) => !entry.bSessions.has(s));
   lines.push(
-    `| ${entry.semester} | ${entry.code} | ${entry.title} | ${[...entry.printed].sort().join(", ")} | ${isK ? "K + B" : "B"} | ${[...entry.sessions].sort().join(", ")} | ${entry.papers.length} | ${missing.length ? missing.join(", ") : "none"} |`,
+    `| ${entry.semester} | ${entry.code} | ${entry.title} | \`${entry.slug}\` | ${[...entry.printed].sort().join(", ")} | ${[...entry.bSessions].sort().join(", ") || "—"} | ${[...entry.kSessions].sort().join(", ") || "—"} | ${entry.papers.length} | ${missing.length ? missing.join(", ") : "none"} |`,
   );
 }
 lines.push("");
 lines.push("## Per paper");
 lines.push("");
-lines.push("| Course | Printed code | Session | Pages | OCR | Source |");
+lines.push("| Subject | Printed code | Session | Pages | OCR | Source |");
 lines.push("| --- | --- | --- | --- | --- | --- |");
-for (const row of [...papers].sort((a, b) => a.code.localeCompare(b.code) || a.session.localeCompare(b.session))) {
-  lines.push(`| ${row.code} | ${row.printedCode} | ${row.session} | ${row.pages ?? "?"} | ${row.ocrVerified ? "yes" : "no"} | ${row.sourceUrl} |`);
+for (const row of [...papers].sort((a, b) => a.subjectSlug.localeCompare(b.subjectSlug) || a.session.localeCompare(b.session))) {
+  lines.push(`| ${row.subjectSlug} | ${row.printedCode} | ${row.session} | ${row.pages ?? "?"} | ${row.ocrVerified ? "yes" : "no"} | ${row.sourceUrl} |`);
 }
 if (rejectRows.length) {
   lines.push("");
