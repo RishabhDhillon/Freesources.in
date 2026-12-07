@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, Layers } from "lucide-react";
 
+import CatalogueItemCard from "@/components/catalogue-item-card";
 import EmptyState from "@/components/empty-state";
 import { getCategoryCatalogue, isCatalogueSection, SECTION_LABELS, type CatalogueSection } from "@/lib/catalogue";
 
@@ -41,8 +42,14 @@ export default async function SubjectCategoryPage({
   const data = await getCategoryCatalogue(slug, category);
   if (!data) notFound();
 
-  const { subject, label, blurb, units, items, categories } = data;
+  const { subject, label, blurb, units, items, unitItems, subjectLevel, categories } = data;
   const visibleCategories = categories.filter((entry) => entry.itemCount > 0 || entry.primary);
+
+  // Whole-subject files (question papers) have no unit, so they are grouped by
+  // the examination session printed on them instead of by unit.
+  const sessions = [...new Set(subjectLevel.map((item) => item.session).filter((s): s is string => Boolean(s)))].sort().reverse();
+  const bySession = sessions.map((session) => ({ session, items: subjectLevel.filter((item) => item.session === session) }));
+  const unsessioned = subjectLevel.filter((item) => !item.session);
 
   return (
     <>
@@ -113,11 +120,53 @@ export default async function SubjectCategoryPage({
               Back to categories
             </Link>
           </EmptyState>
-        ) : (
+        ) : null}
+
+        {subjectLevel.length > 0 && (
           <section>
             <div className="flex items-end justify-between gap-3">
               <div>
-                <p className="eyebrow">Step 2</p>
+                <p className="eyebrow">By examination year</p>
+                <h2 className="mt-1 text-xl">
+                  {subjectLevel.length} {label.toLowerCase()} file{subjectLevel.length === 1 ? "" : "s"}
+                </h2>
+              </div>
+              <p className="text-[0.68rem] text-muted">Preview or download each paper</p>
+            </div>
+
+            <div className="mt-3 space-y-4">
+              {bySession.map((group) => (
+                <div key={group.session}>
+                  <h3 className="text-[0.78rem] font-semibold uppercase tracking-wide text-muted">
+                    Session {group.session}
+                  </h3>
+                  <ul className="mt-1.5 divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+                    {group.items.map((item) => (
+                      <CatalogueItemCard key={`${item.source}-${item.id}`} item={item} variant="row" />
+                    ))}
+                  </ul>
+                </div>
+              ))}
+
+              {unsessioned.length > 0 && (
+                <div>
+                  <h3 className="text-[0.78rem] font-semibold uppercase tracking-wide text-muted">Undated</h3>
+                  <ul className="mt-1.5 divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+                    {unsessioned.map((item) => (
+                      <CatalogueItemCard key={`${item.source}-${item.id}`} item={item} variant="row" />
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {unitItems.length > 0 && (
+          <section>
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <p className="eyebrow">By unit</p>
                 <h2 className="mt-1 text-xl">Choose a unit</h2>
               </div>
               <p className="text-[0.68rem] text-muted">Or open all units at once</p>
