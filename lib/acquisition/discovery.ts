@@ -13,6 +13,8 @@ import type { UniversityProfile } from "./universities/types";
 import { ACQUISITION_USER_AGENT, assertFetchableUrl, robotsAllows } from "./safety";
 import { addCandidate, candidateStatus, createJob, createRun, setRunStatus } from "./queue";
 import { auditAcquisition, getSettings, listCoverageGaps } from "./store";
+import { harvestHeadless, shouldUseHeadless } from "./discovery/headless";
+import { addUsage, budgetAllows, pagesUsedToday } from "./verify/ocr";
 
 /**
  * Coverage-driven discovery.
@@ -280,6 +282,25 @@ class OfficialIndexProvider implements SearchProvider {
     const found: DiscoveredUrl[] = [];
 
     if (options?.focused) {
+      // Step 4: the headless fallback is off unless `headless_enabled=1`, and it
+      // spends at most `headless_daily_page_budget` navigations per day.
+      const settings = await getSettings();
+      const headlessEnabled = (settings.headless_enabled ?? "0") === "1";
+      const headlessBudget = Math.max(0, Number(settings.headless_daily_page_budget) || 0);
+      const headless = headlessEnabled
+        ? async (input: { url: string; html: string; anchorCount: number }) => {
+            if (!shouldUseHeadless(input.html, input.anchorCount)) return [];
+            const used = await pagesUsedToday("headless");
+            if (!budgetAllows(used, headlessBudget, 1)) return [];
+            const result = await harvestHeadless(input.url, {
+              accept: (candidate) => isAcademicDocument(candidate, context.kind, options.profile),
+              budgetLeft: headlessBudget - used,
+            });
+            if (result.pages > 0) await addUsage("headless", result.pages);
+            return result.urls;
+          }
+        : undefined;
+
       // Phase 3: best-first crawl with pruning, trap guards and a token bucket.
       for (const source of sources) {
         const started = source.index_url || `https://${source.domain.replace(/^www\./, "")}/`;
@@ -301,6 +322,7 @@ class OfficialIndexProvider implements SearchProvider {
           },
           domainYield: options.domainYield,
           fetchImpl: options.fetchImpl,
+          headless,
         });
         for (const pdf of result.pdfs) {
           found.push({

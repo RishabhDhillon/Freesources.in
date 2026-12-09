@@ -170,6 +170,12 @@ export type CrawlOptions = {
   limits?: Partial<FocusedLimits>;
   domainYield?: number;
   fetchImpl?: typeof fetch;
+  /**
+   * Optional SPA fallback. Called for a page with fewer than three anchors; it
+   * returns extra document URLs (the caller owns the browser, the budget and
+   * the safety gates). A failure returns an empty list, never throws.
+   */
+  headless?: (input: { url: string; html: string; anchorCount: number; pageTitle: string }) => Promise<string[]>;
 };
 
 type QueueEntry = {
@@ -265,7 +271,19 @@ export async function crawlFocused(options: CrawlOptions): Promise<FocusedResult
     const pageTitle = titleMatch ? titleMatch[1].replace(/\s+/g, " ").trim() : entry.parentTitle;
     let newPdfs = 0;
 
-    for (const link of extractAnchors(html, finalUrl)) {
+    const anchors = extractAnchors(html, finalUrl);
+    // Headless fallback (step 4): only a page that renders its list with
+    // JavaScript is opened in a browser, and only when the caller allows it.
+    if (options.headless && anchors.length < 3) {
+      try {
+        const extra = await options.headless({ url: finalUrl, html, anchorCount: anchors.length, pageTitle });
+        for (const url of extra) anchors.push({ url, text: "" });
+      } catch {
+        // The fallback is an improvement, never a dependency.
+      }
+    }
+
+    for (const link of anchors) {
       if (pdfs.size >= limits.maxPdfs) break;
       if (/\.pdf(\?|#|$)/i.test(link.url) || /\/(download|getfile|viewdocument|file)\b/i.test(link.url)) {
         if (!options.accept(link.url)) continue;

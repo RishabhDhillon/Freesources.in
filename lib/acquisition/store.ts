@@ -34,8 +34,10 @@ export const ACQUISITION_SETTING_DEFAULTS: Record<string, string> = {
   /* ------------------------------------------- Crawler v2 Phase 3 flags */
   focused_crawler_enabled: "0",
   archive_cdx_enabled: "0",
-  /** Kept for the spec's roadmap. The Playwright fallback is not implemented. */
+  /** Playwright fallback for JavaScript-rendered pages (step 4). */
   headless_enabled: "0",
+  /** Pages the headless fallback may open per day. */
+  headless_daily_page_budget: "50",
   /* ------------------------------------------- Crawler v2 Phase 4 flags */
   vision_judge_enabled: "0",
   learning_enabled: "0",
@@ -47,6 +49,14 @@ export const ACQUISITION_SETTING_DEFAULTS: Record<string, string> = {
    * OCR and the vision judge turn rendering on by themselves.
    */
   raster_enabled: "0",
+  /* ------------------------------------------- Cloudflare Worker path */
+  /**
+   * Keeps the Cloudflare Worker's scheduled() and queue() handlers on. Set to
+   * `0` to stop that path without deleting the deployment; the Node worker and
+   * the site are unaffected.
+   */
+  cloudflare_crawler_enabled: "1",
+
   /* ------------------------------------------- Worker maintenance */
   /** Delete rejected staged files on its own, without the scheduler. */
   retention_enabled: "0",
