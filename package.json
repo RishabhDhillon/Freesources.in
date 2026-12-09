@@ -14,7 +14,8 @@
     "test:admin": "node scripts/admin-e2e.mjs",
     "test:acquisition": "node scripts/acquisition-e2e.mjs",
     "test:acquisition:acceptance": "tsx scripts/acquisition-acceptance.ts",
-    "test:agent": "node --import tsx --test tests/agent/commands.test.ts tests/agent/providers.test.ts tests/agent/research.test.ts tests/agent/coverage.test.ts tests/agent/doctype.test.ts tests/agent/acquisition-documents.test.ts tests/agent/url.test.ts tests/agent/verify.test.ts tests/agent/profiles.test.ts tests/agent/dedupe.test.ts tests/agent/planner.test.ts tests/agent/crawler-v2-p3.test.ts tests/agent/crawler-v2-p4.test.ts tests/agent/crawler-v2-raster.test.ts tests/agent/crawler-v2-e2e.test.ts tests/agent/crawler-v2-fixes.test.ts tests/agent/catalog-cleanup.test.mjs tests/agent/fixture-isolation.test.mjs",
+    "test:agent": "node scripts/test-agent.mjs",
+    "test:agent:file": "node scripts/test-agent.mjs",
     "verify:fixtures": "tsx scripts/make-fixtures.ts",
     "db:seed:aktu": "node scripts/seed-aktu-acquisition.mjs",
     "catalog:audit": "node scripts/cleanup-sample-data.mjs",
@@ -52,6 +53,9 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "^3.24.1"
+  },
+  "optionalDependencies": {
+    "playwright": "^1.49.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261120.1",
