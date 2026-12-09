@@ -537,6 +537,17 @@ weekly source rechecks. This is *discovery*, not publishing. Both scheduled runs
 ### 13.3 Cloudflare crons
 
 - Acquisition Worker: `0 2 * * *` (daily), `0 3 * * 1` (weekly).
+- Kill switch: `acquisition_settings.cloudflare_crawler_enabled` (default `1`). When `0`,
+  `scheduled()` returns without creating a run and `queue()` acknowledges the batch without
+  starting a workflow. A missing row or a failed read keeps the crawler on.
+- robots.txt: `workers/acquisition/src/robots.ts` honours `Allow`/`Disallow` **paths for our
+  user-agent group** (falling back to `*`) with longest-match precedence, for the index page and
+  for each candidate PDF URL. It used to honour only a blanket `Disallow: /`.
+- **Known limitation:** this Worker does **not** share the Node profile code
+  (`lib/acquisition/universities/*`), query templates, verification, dedupe or the planner. It
+  has its own discovery and its own robots parser, so a change to one path does not reach the
+  other. Its download step also skips `lib/acquisition/safety.ts`, so keep `POST /jobs` behind
+  `ADMIN_API_TOKEN`.
 - Web Worker: `*/15 * * * *` → autonomous tick; the tick itself enforces the window.
 
 ---
@@ -742,8 +753,16 @@ the end of Phase 1. Nothing in this subsystem publishes without an admin approva
   and is never auto-queued.
 - `triage.ts`: HEAD-based (via `probeUrl`) heuristic score; features are stored in
   `discovered_candidates.triage_json`, skipped when the score is below 0.35.
-- **Not implemented:** the Playwright headless fallback. `headless_enabled` exists and does
-  nothing.
+- **Headless fallback (step 4, `headless_enabled`):** `discovery/headless.ts` opens a page in
+  Playwright only when it has fewer than 3 anchors **and** shows SPA markers (`__NEXT_DATA__`,
+  `id="root"`, `__NUXT__`, `id="app"`, `ng-version`, `data-reactroot`). It collects PDF URLs from
+  the DOM and from JSON/XHR response bodies. Every request the page makes is intercepted and
+  re-checked with `assertFetchableUrl()` and `robotsAllows()`; a failed gate aborts the request.
+  No login, no form fill, no click-through. Bounded by `headless_daily_page_budget` (50) in
+  `verify_usage` with kind `headless`. Playwright is an **optional dependency**: without it the
+  step is a no-op that logs `[headless] Playwright is not installed` and returns
+  `playwright_not_installed`.
+  **Not implemented:** no JS waiting beyond `networkidle` (8 s), one page per call.
 
 ### Phase 4 (flags `ocr_enabled`, `vision_judge_enabled`, `learning_enabled`)
 
@@ -862,6 +881,14 @@ migration 0013 applied to a pre-0013 database.
 | `raster_enabled` | `0` | Paint pages to measure scan quality |
 | `retention_enabled` | `0` | Run rejected-file retention without the scheduler |
 | `last_retention_run_at` | empty | Last retention run |
+| `headless_daily_page_budget` | `50` | Pages the headless fallback may open per day |
+| `cloudflare_crawler_enabled` | `1` | Cloudflare Worker `scheduled()` and `queue()` |
+
+Operations, flag order, SQL and troubleshooting: `agent-docs/05-CRAWLER-V2-RUNBOOK.md`.
+
+Tests run under **Bun** (`npm run test:agent`, one file at a time, stop on first failure).
+`pdfjs-dist` v6 needs `Promise.withResolvers`, so Node 18 cannot run the verifier; the Node 22
+deploy target can.
 
 ## 19. Extension recipes
 
