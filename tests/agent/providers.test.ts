@@ -111,6 +111,41 @@ test("search reports the configured provider and searches through it", async () 
   await assert.rejects(async () => await webSearch("anything", { fetchImpl: impl }), /No web-search provider is configured/);
 });
 
+test("an explicit provider is honoured even when both keys are set", async () => {
+  process.env.BRAVE_SEARCH_API_KEY = "brave-key-123456";
+  process.env.TAVILY_API_KEY = "tavily-key-123456";
+  const { impl, calls } = fakeFetch(200, { results: [{ url: "https://aktu.ac.in/b.pdf" }] });
+
+  await webSearch("q", { fetchImpl: impl, provider: "tavily" });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /api\.tavily\.com/);
+
+  calls.length = 0;
+  await webSearch("q", { fetchImpl: impl, provider: "brave" });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /api\.search\.brave\.com/);
+
+  // Without an explicit provider the historical preference still applies.
+  calls.length = 0;
+  await webSearch("q", { fetchImpl: impl });
+  assert.match(calls[0].url, /api\.search\.brave\.com/);
+});
+
+test("two configured providers issue exactly one Brave call per query", async () => {
+  process.env.BRAVE_SEARCH_API_KEY = "brave-key-123456";
+  process.env.TAVILY_API_KEY = "tavily-key-123456";
+  const { impl, calls } = fakeFetch(200, { web: { results: [] }, results: [] });
+
+  // This is what executeDiscoveryRun does: each provider searches once.
+  await webSearch("q", { fetchImpl: impl, provider: "brave" });
+  await webSearch("q", { fetchImpl: impl, provider: "tavily" });
+
+  const braveCalls = calls.filter((call) => /api\.search\.brave\.com/.test(call.url)).length;
+  const tavilyCalls = calls.filter((call) => /api\.tavily\.com/.test(call.url)).length;
+  assert.equal(braveCalls, 1);
+  assert.equal(tavilyCalls, 1);
+});
+
 test("search failures surface the HTTP status", async () => {
   process.env.BRAVE_SEARCH_API_KEY = "brave-key-123456";
   const { impl } = fakeFetch(429, {});

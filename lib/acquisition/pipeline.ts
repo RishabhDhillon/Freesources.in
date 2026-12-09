@@ -40,6 +40,11 @@ import { FetchBlocked, fetchPdf } from "./safety";
 import { getSettings } from "./store";
 import { storage } from "./storage";
 import { STAGES, isProfile, stageIndex, type JobState, type Stage } from "./types";
+import { runVerification, type DocKind } from "./verify";
+import { resolveProfile } from "./verify/config";
+import { saveVerification } from "./verify/store";
+import { checkDuplicate, recordFingerprint } from "./dedupe";
+import { addUsage, pagesUsedToday } from "./verify/ocr";
 
 /**
  * Stage handlers for the ingestion pipeline.
@@ -72,7 +77,17 @@ function outcomeForDriveError(error: DriveError): Outcome {
 }
 
 function progressFor(stage: Stage): number {
-  return Math.min(99, Math.round((stageIndex(stage) / (STAGES.length - 1)) * 100));
+  const index = stageIndex(stage);
+  // Optional stages (verifying) are not in the linear order; they get a fixed
+  // value between downloading (16%) and validating (21%).
+  if (index < 0) return 19;
+  return Math.min(99, Math.round((index / (STAGES.length - 1)) * 100));
+}
+
+/** `verification_enabled` is a setting; anything but an explicit on is off. */
+export function verificationEnabled(settings: Record<string, string>): boolean {
+  const value = (settings.verification_enabled ?? "0").trim().toLowerCase();
+  return value === "1" || value === "true" || value === "on";
 }
 
 function stagingKey(jobId: string): string {
@@ -157,10 +172,166 @@ async function stageFetched(job: JobRecord, bytes: Buffer, finalUrl: string): Pr
     finalUrl,
     fetchedAt: new Date().toISOString(),
   });
+  // Phase 1: with verification on, the document is inspected before the v1
+  // validation chain. With it off this branch does not exist and the stage
+  // sequence is exactly v1's.
+  const settings = await getSettings();
+  if (verificationEnabled(settings)) {
+    await setJobStage(job.id, "verifying", { state: "queued", progress: progressFor("verifying") });
+    await recordEvent(job.id, "verifying", "queued", "Verifying the document before review.");
+    return;
+  }
+
   await advanceJob(job.id, {
     progress: progressFor("validating"),
     message: `Downloaded ${Math.round(bytes.byteLength / 1024)} KB (SHA-256 ${hash.slice(0, 12)}…).`,
   });
+}
+
+/**
+ * Verification stage (Acquisition Crawler v2, Phase 1).
+ *
+ * Reads the downloaded file, runs the verification report, stores it, and then
+ * either rejects the job or continues into the unchanged v1 validation chain.
+ */
+async function verifying(job: JobRecord): Promise<void> {
+  const payload = parsePayload(job);
+  const context = requireContext(payload);
+  const bytes = await readStagedPdf(job);
+  const hash = typeof payload.sha256 === "string" ? payload.sha256 : sha256(bytes);
+
+  const candidate = job.candidate_id
+    ? await one<{ url: string }>("SELECT url FROM discovered_candidates WHERE id = ?", [job.candidate_id])
+    : undefined;
+  const sourceUrl =
+    (typeof payload.finalUrl === "string" && payload.finalUrl) ||
+    (typeof payload.sourceUrl === "string" && payload.sourceUrl) ||
+    candidate?.url ||
+    "";
+
+  const profile = resolveProfile(context.universitySlug);
+  let host = "";
+  try {
+    host = new URL(sourceUrl).hostname.replace(/^www\./i, "").toLowerCase();
+  } catch {
+    host = "";
+  }
+  const isOfficialDomain =
+    Boolean(host) && profile.domains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+
+  let sourceCredibility = 0.3;
+  if (host) {
+    const source = await one<{ credibility: number }>(
+      `SELECT credibility FROM discovery_sources
+        WHERE enabled = 1 AND (domain = ? OR ? LIKE '%' || domain)
+        ORDER BY credibility DESC LIMIT 1`,
+      [host, host],
+    );
+    if (source && typeof source.credibility === "number") sourceCredibility = source.credibility;
+  }
+
+  const importMode =
+    payload.importMode === "manual_url" || payload.importMode === "manual_upload" ? payload.importMode : "crawler";
+  const settings = await getSettings();
+
+  // Phase 4: metered OCR and vision, both off by default.
+  const ocrEnabled = (settings.ocr_enabled ?? "0") === "1";
+  const visionEnabled = (settings.vision_judge_enabled ?? "0") === "1";
+  // Page rasterising (scan-quality measurement) is its own flag. OCR and the
+  // vision judge need pixels too, so either of them turns it on as well.
+  const rasterEnabled = (settings.raster_enabled ?? "0") === "1";
+  const ocrInput = ocrEnabled
+    ? {
+        enabled: true,
+        usedPages: await pagesUsedToday("ocr"),
+        budget: Math.max(0, Number(settings.ocr_daily_page_budget) || 200),
+      }
+    : undefined;
+
+  const report = await runVerification({
+    jobId: job.id,
+    bytes,
+    sha256: hash,
+    sourceUrl,
+    sourceCredibility,
+    isOfficialDomain,
+    kind: context.kind as DocKind,
+    subject: {
+      id: context.subjectId,
+      name: context.subjectName,
+      code: typeof payload.subjectCode === "string" ? payload.subjectCode : null,
+      universitySlug: context.universitySlug,
+    },
+    importMode,
+    profile,
+    thresholds: {
+      quickReviewMin: Number(settings.verify_quick_review_min) || 80,
+      fullReviewMin: Number(settings.verify_full_review_min) || 55,
+    },
+    // Phase 2: duplicate detection only when enabled.
+    dedupe:
+      (settings.dedupe_enabled ?? "0") === "1"
+        ? async (fingerprint) => await checkDuplicate({ ...fingerprint, jobId: job.id })
+        : undefined,
+    ocr: ocrInput,
+    // One bounded render feeds OCR, the scan-quality numbers and the vision
+    // thumbnails. When it is off or fails, each consumer degrades on its own.
+    raster: rasterEnabled || ocrEnabled || visionEnabled ? { enabled: true } : undefined,
+    // An empty list means "use the rendered thumbnails"; the judge degrades to
+    // "no_thumbnails" and leaves trust unchanged when nothing was rendered.
+    vision: visionEnabled ? { thumbnails: [] } : undefined,
+  });
+
+  if (ocrInput && report.ocr?.pages) {
+    await addUsage("ocr", report.ocr.pages);
+  }
+
+  if ((settings.dedupe_enabled ?? "0") === "1" && report.fingerprint?.simhash) {
+    await recordFingerprint({
+      sha256: hash,
+      jobId: job.id,
+      simhash: report.fingerprint.simhash,
+      pages: report.pdf.pages,
+      quality: report.trust / 100,
+    });
+  }
+
+  await saveVerification(job.id, hash, report);
+  await updatePayload(job.id, {
+    verification: {
+      version: report.version,
+      pdfClass: report.pdfClass,
+      trust: report.trust,
+      decision: report.decision,
+      vetoes: report.vetoes,
+      reasons: report.reasons,
+      ...(report.ocr ? { ocr: report.ocr } : {}),
+      ...(report.vision ? { vision: report.vision } : {}),
+    },
+  });
+
+  await recordEvent(
+    job.id,
+    "verifying",
+    "running",
+    `Verification ${report.decision.replace(/_/g, " ")} · trust ${report.trust}/100 · ${report.pdfClass} · ${report.pdf.pages} page(s)`,
+    report.decision === "reject" ? "warn" : "info",
+    { vetoes: report.vetoes, reasons: report.reasons.slice(0, 5), components: report.components },
+  );
+
+  if (report.decision === "reject") {
+    await applyOutcome(job.id, "rejected", `Verification rejected the document: ${report.reasons.slice(0, 3).join(" ")}`, {
+      reason: report.vetoes[0] ?? "verification_reject",
+      retryable: false,
+      level: "warn",
+      detail: { trust: report.trust, vetoes: report.vetoes },
+    });
+    // The staged file is kept: a rejection must stay auditable.
+    return;
+  }
+
+  await setJobStage(job.id, "validating", { state: "queued", progress: progressFor("validating") });
+  await recordEvent(job.id, "validating", "queued", "Verification finished; validating the file structure.");
 }
 
 async function downloading(job: JobRecord): Promise<void> {
@@ -787,6 +958,17 @@ async function metadata(job: JobRecord): Promise<void> {
     reasons.push("The document type could not be determined from its contents.");
   }
 
+  // Verification (Phase 1) speaks through the same review reasons, so a human
+  // sees the trust band and the veto-free concerns in one place.
+  const verification = payload.verification as
+    | { decision?: string; trust?: number; reasons?: string[] }
+    | undefined;
+  if (verification?.decision === "full_review" && Array.isArray(verification.reasons)) {
+    reasons.push(
+      `Document verification scored ${verification.trust ?? 0}/100: ${verification.reasons.slice(0, 3).join(" ")}`,
+    );
+  }
+
   if (reasons.length) {
     await applyOutcome(job.id, "awaiting_review", `Needs a human decision: ${reasons.join(" ")}`, {
       level: "warn",
@@ -1060,6 +1242,8 @@ export async function processJob(jobId: string): Promise<void> {
         return;
       case "downloading":
         return await downloading(job);
+      case "verifying":
+        return await verifying(job);
       case "validating":
         return await validating(job);
       case "safety_check":

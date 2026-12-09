@@ -114,6 +114,10 @@ export type InsertCandidateInput = {
   sourceId?: string | null;
   score: number;
   reason?: string | null;
+  /** Query template that produced the hit, so accepted counts are real. */
+  templateId?: string | null;
+  /** `live`, `hub` or `archive`. */
+  provenance?: string | null;
 };
 
 /** Inserts a candidate unless the same run already saw the URL. */
@@ -125,8 +129,8 @@ export async function addCandidate(input: InsertCandidateInput): Promise<string 
   if (existing) return null;
   const id = newId();
   await run(
-    `INSERT INTO discovered_candidates (id, run_id, url, domain, title, snippet, source_id, score, reason)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO discovered_candidates (id, run_id, url, domain, title, snippet, source_id, score, reason, template_id, provenance)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       input.runId,
@@ -137,6 +141,8 @@ export async function addCandidate(input: InsertCandidateInput): Promise<string 
       input.sourceId ?? null,
       input.score,
       input.reason?.slice(0, 500) ?? null,
+      input.templateId?.slice(0, 120) ?? null,
+      input.provenance ?? null,
     ],
   );
   return id;

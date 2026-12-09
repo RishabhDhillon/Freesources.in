@@ -48,5 +48,14 @@ export function addColumnIfMissing(): { table: string; column: string; ddl: stri
     ["ingestion_jobs", "retryable", "ALTER TABLE ingestion_jobs ADD COLUMN retryable INTEGER"],
     ["discovery_sources", "policy", "ALTER TABLE discovery_sources ADD COLUMN policy TEXT"],
     ["discovery_sources", "last_probe_at", "ALTER TABLE discovery_sources ADD COLUMN last_probe_at TEXT"],
+    // Crawler v2 Phase 3: per-source crawl limits and candidate provenance.
+    ["discovery_sources", "max_pages", "ALTER TABLE discovery_sources ADD COLUMN max_pages INTEGER"],
+    ["discovery_sources", "max_depth", "ALTER TABLE discovery_sources ADD COLUMN max_depth INTEGER"],
+    ["discovery_sources", "max_pdfs", "ALTER TABLE discovery_sources ADD COLUMN max_pdfs INTEGER"],
+    ["discovered_candidates", "provenance", "ALTER TABLE discovered_candidates ADD COLUMN provenance TEXT"],
+    ["discovered_candidates", "triage_json", "ALTER TABLE discovered_candidates ADD COLUMN triage_json TEXT"],
+    // Crawler v2 wiring: template attribution and a per-source crawl delay.
+    ["discovered_candidates", "template_id", "ALTER TABLE discovered_candidates ADD COLUMN template_id TEXT"],
+    ["discovery_sources", "delay_ms", "ALTER TABLE discovery_sources ADD COLUMN delay_ms INTEGER"],
   ].map(([table, column, ddl]) => ({ table, column, ddl }));
 }

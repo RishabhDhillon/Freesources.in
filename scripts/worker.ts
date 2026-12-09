@@ -21,6 +21,8 @@ import { executeDiscoveryRun } from "../lib/acquisition/discovery";
 import { leaseNextJob, recordEvent, setRunStatus } from "../lib/acquisition/queue";
 import { processJob } from "../lib/acquisition/pipeline";
 import { getSettings, setSetting } from "../lib/acquisition/store";
+import { pruneRejectedFiles } from "../lib/acquisition/retention";
+import { runLearningPass } from "../lib/acquisition/learning";
 
 const WORKER_ID = `${os.hostname()}-${process.pid}-${randomUUID().slice(0, 8)}`;
 const POLL_MS = Number(process.env.WORKER_POLL_MS || 2000);
@@ -81,6 +83,33 @@ async function dueForWeekly(): Promise<boolean> {
   return Date.now() - new Date(settings.last_weekly_run_at).getTime() >= hours * 3_600_000;
 }
 
+async function retentionTick(settings: Record<string, string>): Promise<void> {
+  const last = settings.last_retention_run_at;
+  if (last && Date.now() - new Date(last).getTime() < 24 * 3_600_000) return;
+  const days = Math.max(1, Number(settings.rejected_file_retention_days) || 14);
+  const result = await pruneRejectedFiles({ retentionDays: days });
+  await setSetting("last_retention_run_at", new Date().toISOString());
+  if (result.deleted || result.failed) log("rejected files pruned", result);
+
+  // Phase 4 learning pass: aggregation only, never model training.
+  if ((settings.learning_enabled ?? "0") === "1") {
+    const learning = await runLearningPass();
+    log("learning pass finished", { domains: learning.domains, templates: learning.templates, labels: learning.labels });
+  }
+}
+
+/**
+ * Retention runs on its own flag, so a deployment that keeps discovery off can
+ * still delete expired rejected files. Never touches accepted documents.
+ */
+async function retentionTickIfDue(): Promise<void> {
+  const settings = await getSettings();
+  if ((settings.retention_enabled ?? "0") !== "1") return;
+  await retentionTick(settings).catch((error) =>
+    log("retention failed", { error: error instanceof Error ? error.message : String(error) }),
+  );
+}
+
 async function schedulerTick(): Promise<void> {
   const settings = await getSettings();
   if (settings.scheduler_enabled !== "1") return;
@@ -89,7 +118,7 @@ async function schedulerTick(): Promise<void> {
     const runId = randomUUID();
     await run(
       `INSERT INTO discovery_runs (id, mode, scope, status, created_at) VALUES (?, 'scheduled', ?, 'queued', datetime('now'))`,
-      [runId, JSON.stringify({ universitySlug: "aktu", limit: 10, reason: "daily" })],
+      [runId, JSON.stringify({ universitySlug: settings.default_university || "aktu", limit: 10, reason: "daily" })],
     );
     await setSetting("last_daily_run_at", new Date().toISOString());
     await recordEvent(runId, "discovering", "queued", "Daily coverage-gap discovery queued by the scheduler.");
@@ -106,7 +135,7 @@ async function schedulerTick(): Promise<void> {
     const runId = randomUUID();
     await run(
       `INSERT INTO discovery_runs (id, mode, scope, status, created_at) VALUES (?, 'source', ?, 'queued', datetime('now'))`,
-      [runId, JSON.stringify({ universitySlug: "aktu", limit: 15, reason: "weekly-source-recheck" })],
+      [runId, JSON.stringify({ universitySlug: settings.default_university || "aktu", limit: 15, reason: "weekly-source-recheck" })],
     );
     await setSetting("last_weekly_run_at", new Date().toISOString());
     log("scheduled weekly source recheck", { runId });
@@ -130,6 +159,7 @@ async function main(): Promise<void> {
     try {
       didWork = (await processOneJob()) || didWork;
       if (!didWork) didWork = await runDiscoveryQueue();
+      await retentionTickIfDue();
       await schedulerTick();
     } catch (error) {
       log("worker loop error", { error: error instanceof Error ? error.message : String(error) });

@@ -261,6 +261,14 @@ class R2Driver implements StorageDriver {
 
 let cached: StorageDriver | null = null;
 
+/**
+ * Replaces the driver for tests (an in-memory fake), or clears it with `null`
+ * so the next call re-reads the environment. Never called from app code.
+ */
+export function setStorageDriverForTests(driver: StorageDriver | null): void {
+  cached = driver;
+}
+
 export function storage(): StorageDriver {
   if (cached) return cached;
   const config = storageConfig();

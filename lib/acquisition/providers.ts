@@ -136,7 +136,19 @@ export class SearchNotConfigured extends Error {
   }
 }
 
-export async function webSearch(
+export type WebSearchOptions = {
+  count?: number;
+  fetchImpl?: FetchLike;
+  /**
+   * Which search API to call. Omit it for the historical "first configured key
+   * wins" behaviour. Pass an explicit id when the caller *is* that provider, so
+   * two configured keys issue one call each instead of two Brave calls (the v1
+   * duplication defect).
+   */
+  provider?: SearchProviderId;
+};
+
+export async function braveSearch(
   query: string,
   options: { count?: number; fetchImpl?: FetchLike } = {},
 ): Promise<SearchResult[]> {
@@ -165,6 +177,16 @@ export async function webSearch(
       }));
   }
 
+  throw new SearchNotConfigured();
+}
+
+export async function tavilySearch(
+  query: string,
+  options: { count?: number; fetchImpl?: FetchLike } = {},
+): Promise<SearchResult[]> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const count = Math.min(Math.max(options.count ?? 10, 1), 20);
+
   if (process.env.TAVILY_API_KEY) {
     const response = await fetchImpl("https://api.tavily.com/search", {
       method: "POST",
@@ -192,6 +214,19 @@ export async function webSearch(
       }));
   }
 
+  throw new SearchNotConfigured();
+}
+
+/**
+ * One entry point for callers that only need "a web search". Without an
+ * explicit `provider` it keeps the historical preference (Brave, then Tavily);
+ * with one it always calls that API.
+ */
+export async function webSearch(query: string, options: WebSearchOptions = {}): Promise<SearchResult[]> {
+  if (options.provider === "brave") return braveSearch(query, { count: options.count, fetchImpl: options.fetchImpl });
+  if (options.provider === "tavily") return tavilySearch(query, { count: options.count, fetchImpl: options.fetchImpl });
+  if (process.env.BRAVE_SEARCH_API_KEY) return braveSearch(query, { count: options.count, fetchImpl: options.fetchImpl });
+  if (process.env.TAVILY_API_KEY) return tavilySearch(query, { count: options.count, fetchImpl: options.fetchImpl });
   throw new SearchNotConfigured();
 }
 

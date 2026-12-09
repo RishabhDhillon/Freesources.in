@@ -11,6 +11,7 @@
  * worker path is deliberately shallow and idempotent.
  */
 import type { Env } from "./types";
+import { robotsAllows } from "./robots";
 
 const ACADEMIC_FILE = /(syllabus|curricul|scheme|course[_-]?structure|regulation)/i;
 const MAX_HTML_BYTES = 3_000_000;
@@ -36,21 +37,6 @@ function sameHost(a: string, b: string): boolean {
   }
 }
 
-/** Minimal robots check: a global Disallow is honoured, everything else is allowed. */
-async function robotsAllows(indexUrl: string): Promise<boolean> {
-  try {
-    const origin = new URL(indexUrl).origin;
-    const response = await fetch(`${origin}/robots.txt`, { redirect: "follow" });
-    if (!response.ok) return true; // No robots file (AKTU returns 404): nothing to honour.
-    const body = (await response.text()).slice(0, 20_000);
-    const globalDisallow = body
-      .split(/\r?\n/)
-      .some((line) => /^\s*disallow:\s*\/\s*$/i.test(line));
-    return !globalDisallow;
-  } catch {
-    return false;
-  }
-}
 
 export async function runDiscovery(env: Env, runId: string): Promise<void> {
   const limit = Math.max(1, Number(env.ACQUISITION_MAX_CANDIDATES_PER_RUN) || 5);
@@ -71,6 +57,7 @@ export async function runDiscovery(env: Env, runId: string): Promise<void> {
 
   for (const source of sources.results) {
     const indexUrl = source.index_url!;
+    // Path-specific rules for our group are honoured (see ./robots.ts).
     if (!(await robotsAllows(indexUrl))) {
       skipped.push({ url: indexUrl, reason: "robots.txt disallows crawling" });
       continue;
@@ -99,6 +86,11 @@ export async function runDiscovery(env: Env, runId: string): Promise<void> {
       if (!ACADEMIC_FILE.test(filename)) continue;
       if (!sameHost(absolute, indexUrl) && !sameHost(absolute, `https://${source.domain}`)) {
         skipped.push({ url: absolute, reason: "different host from the declared source" });
+        continue;
+      }
+      // Each document URL gets the same path-level robots check as the index.
+      if (!(await robotsAllows(absolute))) {
+        skipped.push({ url: absolute, reason: "robots.txt disallows this path" });
         continue;
       }
 

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { all, one, run } from "@/lib/db";
 import { fail, guardOrigin, ok, requireAdminApi } from "@/lib/http";
 import { addManualCandidate, createManualRun, executeDiscoveryRun } from "@/lib/acquisition/discovery";
+import { recordFeedback } from "@/lib/acquisition/learning";
 import { driveAvailability, parseDriveUrl } from "@/lib/acquisition/drive";
 import {
   approveJob,
@@ -286,6 +287,8 @@ export async function POST(request: Request) {
           semester: number(payload.semester) ?? undefined,
         });
         await auditAcquisition(userId, "acquisition.document.approved", "ingestion_job", jobId, {});
+        // Phase 4 learning loop: every approval is a label.
+        await recordFeedback({ jobId, decision: "approve", reviewer: userId });
         return respond("Approved. The worker is completing storage and publication.");
       }
 
@@ -293,6 +296,13 @@ export async function POST(request: Request) {
         const jobId = text(payload.jobId);
         await rejectJob(jobId, userId, text(payload.reason) || "Rejected by an administrator.");
         await auditAcquisition(userId, "acquisition.document.rejected", "ingestion_job", jobId, {});
+        // Phase 4 learning loop: the reason code is the label.
+        await recordFeedback({
+          jobId,
+          decision: "reject",
+          reasonCode: text(payload.reasonCode) || null,
+          reviewer: userId,
+        });
         return respond("Document rejected.");
       }
 
@@ -549,6 +559,38 @@ export async function POST(request: Request) {
         );
         await auditAcquisition(userId, "acquisition.source.created", "discovery_source", newSourceId, { domain });
         return respond("Source added.");
+      }
+
+      case "save_source_limits": {
+        const sourceId = text(payload.sourceId);
+        const source = await one<{ id: string; domain: string }>(
+          "SELECT id, domain FROM discovery_sources WHERE id = ?",
+          [sourceId],
+        );
+        if (!source) return fail("Source not found.", 404);
+        // An empty field means "use the crawler default" (NULL), not zero.
+        const bound = (value: unknown, min: number, max: number): number | null => {
+          if (value === undefined || value === null || String(value).trim() === "") return null;
+          const parsed = number(value);
+          if (parsed === null || Number.isNaN(parsed)) return null;
+          return Math.round(Math.min(Math.max(parsed, min), max));
+        };
+        const maxPages = bound(payload.maxPages, 1, 500);
+        const maxDepth = bound(payload.maxDepth, 0, 5);
+        const maxPdfs = bound(payload.maxPdfs, 1, 500);
+        const delayMs = bound(payload.delayMs, 0, 10_000);
+        await run(
+          `UPDATE discovery_sources SET max_pages=?, max_depth=?, max_pdfs=?, delay_ms=? WHERE id=?`,
+          [maxPages, maxDepth, maxPdfs, delayMs, sourceId],
+        );
+        await auditAcquisition(userId, "acquisition.source.limits", "discovery_source", sourceId, {
+          domain: source.domain,
+          maxPages,
+          maxDepth,
+          maxPdfs,
+          delayMs,
+        });
+        return respond("Crawl limits saved.");
       }
 
       case "toggle_source": {

@@ -93,14 +93,14 @@ export default async function SourcesPage({
                 <th className="px-4 py-2 font-semibold">Last probe</th>
                 <th className="px-4 py-2 font-semibold">Success / failed</th>
                 <th className="px-4 py-2 font-semibold">Last checked</th>
-                <th className="px-4 py-2 font-semibold">Next check</th>
+                <th className="px-4 py-2 font-semibold">Crawl limits</th>
                 <th className="px-4 py-2 text-right font-semibold">State</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {sources.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-muted">
+                  <td colSpan={10} className="px-4 py-10 text-center text-muted">
                     No sources registered. Add <code>aktu.ac.in</code> to start.
                   </td>
                 </tr>
@@ -131,7 +131,64 @@ export default async function SourcesPage({
                     <span className="text-red-700">{source.failure_count}</span>
                   </td>
                   <td className="whitespace-nowrap px-4 py-2 text-muted">{formatDate(source.last_checked_at)}</td>
-                  <td className="whitespace-nowrap px-4 py-2 text-muted">{formatDate(source.next_check_at)}</td>
+                  <td className="px-4 py-2">
+                    <ConfirmForm className="flex flex-wrap items-end gap-1">
+                      <input type="hidden" name="action" value="save_source_limits" />
+                      <input type="hidden" name="sourceId" value={source.id} />
+                      <label className="text-[0.55rem] text-muted">
+                        pages
+                        <input
+                          name="maxPages"
+                          type="number"
+                          min={1}
+                          max={500}
+                          defaultValue={source.max_pages ?? ""}
+                          placeholder="80"
+                          className="input mt-0.5 w-16 px-1 py-0.5 text-[0.65rem]"
+                        />
+                      </label>
+                      <label className="text-[0.55rem] text-muted">
+                        depth
+                        <input
+                          name="maxDepth"
+                          type="number"
+                          min={0}
+                          max={5}
+                          defaultValue={source.max_depth ?? ""}
+                          placeholder="2"
+                          className="input mt-0.5 w-14 px-1 py-0.5 text-[0.65rem]"
+                        />
+                      </label>
+                      <label className="text-[0.55rem] text-muted">
+                        pdfs
+                        <input
+                          name="maxPdfs"
+                          type="number"
+                          min={1}
+                          max={500}
+                          defaultValue={source.max_pdfs ?? ""}
+                          placeholder="40"
+                          className="input mt-0.5 w-16 px-1 py-0.5 text-[0.65rem]"
+                        />
+                      </label>
+                      <label className="text-[0.55rem] text-muted">
+                        delay ms
+                        <input
+                          name="delayMs"
+                          type="number"
+                          min={0}
+                          max={10000}
+                          step={100}
+                          defaultValue={source.delay_ms ?? ""}
+                          placeholder="700"
+                          className="input mt-0.5 w-20 px-1 py-0.5 text-[0.65rem]"
+                        />
+                      </label>
+                      <button type="submit" className="text-[0.68rem] text-primary hover:underline">
+                        Save
+                      </button>
+                    </ConfirmForm>
+                  </td>
                   <td className="whitespace-nowrap px-4 py-2 text-right">
                     <ConfirmForm className="inline">
                       <input type="hidden" name="action" value="toggle_source" />
