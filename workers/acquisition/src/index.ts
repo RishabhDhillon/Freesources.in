@@ -65,6 +65,26 @@ async function jobIdFor(sourceUrl: string, subjectId: string): Promise<string> {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
+/**
+ * Kill switch for this Worker's own automation.
+ *
+ * `acquisition_settings.cloudflare_crawler_enabled` defaults to `1` so the v1
+ * behaviour is unchanged. When it is `0`, `scheduled()` and `queue()` do nothing:
+ * no discovery run is created and no workflow starts. A missing row or a failed
+ * read keeps the crawler on, so a database blip cannot silently stop collection.
+ */
+async function cloudflareCrawlerEnabled(env: Env): Promise<boolean> {
+  try {
+    const row = await env.DB.prepare(
+      "SELECT value FROM acquisition_settings WHERE key = 'cloudflare_crawler_enabled'",
+    ).first<{ value: string }>();
+    if (!row) return true;
+    return String(row.value).trim() !== "0";
+  } catch {
+    return true;
+  }
+}
+
 async function startWorkflow(env: Env, jobId: string): Promise<"started" | "already_running"> {
   const row = await env.DB.prepare("SELECT payload, stage, state FROM ingestion_jobs WHERE id = ?").bind(jobId).first<{
     payload: string | null;
@@ -230,6 +250,12 @@ export default {
   },
 
   async queue(batch: MessageBatch<IngestionMessage | DiscoveryMessage>, env: Env): Promise<void> {
+    if (!(await cloudflareCrawlerEnabled(env))) {
+      // Drain instead of retrying forever: the work is disabled, not failed.
+      console.log(`[queue] cloudflare_crawler_enabled=0; acknowledging ${batch.messages.length} message(s).`);
+      for (const message of batch.messages) message.ack();
+      return;
+    }
     for (const message of batch.messages) {
       try {
         if (message.body.type === "ingest") {
@@ -252,6 +278,10 @@ export default {
   },
 
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    if (!(await cloudflareCrawlerEnabled(env))) {
+      console.log(`[cron] ${controller.cron} skipped: cloudflare_crawler_enabled=0.`);
+      return;
+    }
     // "0 2 * * *" daily gap discovery, "0 3 * * 1" weekly source recheck.
     const weekly = controller.cron === "0 3 * * 1";
     const runId = crypto.randomUUID();
