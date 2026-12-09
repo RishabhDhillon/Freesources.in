@@ -1,0 +1,44 @@
+# Render Blueprint for FreeResources.
+#
+# Deploy: Render Dashboard -> New -> Blueprint -> pick this repository and set
+# the Root Directory to `freeresources` if the app lives in a subdirectory.
+#
+# The site stores data in SQLite and writes uploaded PDFs to disk, so it needs a
+# persistent disk. On Render that requires a paid instance type (Starter or
+# above); the free plan has an ephemeral filesystem and nothing would survive a
+# restart.
+services:
+  - type: web
+    name: freeresources
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /
+    autoDeploy: true
+    disk:
+      name: freeresources-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: DATABASE_PATH
+        value: /data/freeresources.db
+      - key: STORAGE_DIR
+        value: /data/storage/uploads
+      - key: ACQUISITION_STORAGE_DIR
+        value: /data/storage/acquisition
+      - key: ADMIN_EMAIL
+        value: admin@freeresources.in
+      # Set a unique password of at least 12 characters in the dashboard. The
+      # app refuses to create an administrator in production without it.
+      - key: ADMIN_PASSWORD
+        sync: false
+      # Public origin of the deployed site, e.g. https://freeresources.onrender.com
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false
+      # Optional AI classification / copilot. Leave unset to keep them disabled.
+      - key: AI_BASE_URL
+        sync: false
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_MODEL
+        sync: false

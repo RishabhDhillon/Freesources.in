@@ -1,0 +1,59 @@
+/**
+ * Cloudflare configuration for the Next.js site Worker.
+ *
+ * Separate from `wrangler.jsonc` (the acquisition worker) and
+ * `wrangler.pdf.jsonc` (the PDF container worker): this one serves the site
+ * itself through @opennextjs/cloudflare.
+ *
+ * Build:   npx opennextjs-cloudflare build
+ * Local:   npx wrangler dev --local --config wrangler.web.jsonc
+ * Deploy:  npx wrangler deploy --config wrangler.web.jsonc
+ *
+ * `database_id` must be replaced with the id `wrangler d1 create` prints for
+ * your account. Local development (`--local`) ignores it.
+ */
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "freeresources-web",
+  // Custom entry so this same Worker can also receive Cron Triggers; it reuses
+  // the OpenNext fetch handler unchanged (see workers/web-entry.js).
+  "main": "workers/web-entry.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "preview_urls": true,
+
+  // Autonomous tick every 15 minutes. The tick itself refuses to do anything
+  // unless the 14-day window is active and unexpired.
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
+
+  "routes": [
+    { "pattern": "oknotes.in", "custom_domain": true },
+    { "pattern": "www.oknotes.in/*", "zone_name": "oknotes.in" },
+    { "pattern": "freesources.pghunter.in", "custom_domain": true }
+  ],
+
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "freeresources-production",
+      "database_id": "2c1471fb-24d1-4f08-b5d8-a52d43704fdc",
+      "migrations_dir": "db/d1"
+    }
+  ],
+
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "freeresources-files" }],
+
+  "vars": {
+    "MAX_UPLOAD_MB": "20",
+    "NEXT_PUBLIC_SITE_URL": "https://oknotes.in"
+  }
+}
