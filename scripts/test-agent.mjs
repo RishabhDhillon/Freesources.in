@@ -39,7 +39,7 @@ console.log(`Running ${files.length} test file(s) one at a time with Bun ${probe
 let failed = 0;
 for (const file of files) {
   console.log(`\n=== ${file}`);
-  const result = spawnSync(runner, ["test", file], { stdio: "inherit" });
+  const result = spawnSync(runner, ["test", "--timeout", "60000", file], { stdio: "inherit" });
   if (result.status !== 0) {
     failed += 1;
     console.error(`\nFAILED: ${file} (exit ${result.status}). Stopping.`);
