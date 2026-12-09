@@ -19,7 +19,10 @@ const nextConfig: NextConfig = {
   // be traced into the Worker bundle (it cannot load in workerd, and the
   // bundler cannot copy its binary).
   outputFileTracingExcludes: {
-    "/**": ["node_modules/better-sqlite3/**"],
+    // `@napi-rs/canvas` is the Node-only PDF rasteriser dependency. It is loaded
+    // lazily by lib/acquisition/verify/raster.ts and must never be traced into
+    // the Cloudflare Worker bundle, where native addons cannot load.
+    "/**": ["node_modules/better-sqlite3/**", "node_modules/@napi-rs/**"],
   },
   experimental: {
     serverActions: { bodySizeLimit: "30mb" },

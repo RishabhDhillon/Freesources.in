@@ -5,6 +5,8 @@ import { all, one, run } from "../db";
 /** Read models, settings and audit for the acquisition system. */
 
 export const ACQUISITION_SETTING_DEFAULTS: Record<string, string> = {
+  /** University used by discovery and the scheduler when a run names none. */
+  default_university: "aktu",
   discovery_enabled: "0",
   discovery_interval_minutes: "1440",
   source_recheck_hours: "168",
@@ -17,6 +19,48 @@ export const ACQUISITION_SETTING_DEFAULTS: Record<string, string> = {
   scheduler_enabled: "0",
   last_daily_run_at: "",
   last_weekly_run_at: "",
+  /** Acquisition Crawler v2, Phase 1: open and verify every downloaded PDF. */
+  verification_enabled: "0",
+  /** Trust bands for the verification decision (see verify/config.ts). */
+  verify_quick_review_min: "80",
+  verify_full_review_min: "55",
+  /* ------------------------------------------- Crawler v2 Phase 2 flags */
+  profiles_enabled: "0",
+  dedupe_enabled: "0",
+  hub_harvest_enabled: "0",
+  planner_enabled: "0",
+  /** Days a rejected document's staged file is kept for audit. */
+  rejected_file_retention_days: "14",
+  /* ------------------------------------------- Crawler v2 Phase 3 flags */
+  focused_crawler_enabled: "0",
+  archive_cdx_enabled: "0",
+  /** Playwright fallback for JavaScript-rendered pages (step 4). */
+  headless_enabled: "0",
+  /** Pages the headless fallback may open per day. */
+  headless_daily_page_budget: "50",
+  /* ------------------------------------------- Crawler v2 Phase 4 flags */
+  vision_judge_enabled: "0",
+  learning_enabled: "0",
+  ocr_daily_page_budget: "200",
+  vision_daily_budget: "100",
+  /* ------------------------------------------- Crawler v2 rasteriser */
+  /**
+   * Paint pages (pdfjs-dist + @napi-rs/canvas) to measure blur, skew and DPI.
+   * OCR and the vision judge turn rendering on by themselves.
+   */
+  raster_enabled: "0",
+  /* ------------------------------------------- Cloudflare Worker path */
+  /**
+   * Keeps the Cloudflare Worker's scheduled() and queue() handlers on. Set to
+   * `0` to stop that path without deleting the deployment; the Node worker and
+   * the site are unaffected.
+   */
+  cloudflare_crawler_enabled: "1",
+
+  /* ------------------------------------------- Worker maintenance */
+  /** Delete rejected staged files on its own, without the scheduler. */
+  retention_enabled: "0",
+  last_retention_run_at: "",
 };
 
 export async function getSettings(): Promise<Record<string, string>> {
@@ -287,6 +331,11 @@ export type SourceRow = {
   failure_count: number;
   restrictions: string | null;
   enabled: number;
+  /** Per-source crawl overrides; null means the crawler default. */
+  max_pages: number | null;
+  max_depth: number | null;
+  max_pdfs: number | null;
+  delay_ms: number | null;
   institution_name: string | null;
 };
 
@@ -305,6 +354,7 @@ export async function listSources(): Promise<SourceRow[]> {
     `SELECT s.id, s.domain, s.label, s.kind, s.credibility, s.access_status, s.robots_status,
             s.policy, s.last_probe_at, s.last_checked_at, s.next_check_at, s.success_count, s.failure_count,
             s.restrictions, s.enabled,
+            s.max_pages, s.max_depth, s.max_pdfs, s.delay_ms,
             i.name AS institution_name
        FROM discovery_sources s
        LEFT JOIN institutions i ON i.id=s.institution_id

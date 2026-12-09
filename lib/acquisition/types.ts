@@ -25,7 +25,18 @@ export const STAGES = [
   "completed",
 ] as const;
 
-export type Stage = (typeof STAGES)[number];
+/**
+ * Stages that exist but are not part of the linear v1 order.
+ *
+ * `verifying` is entered explicitly when `verification_enabled=1`. Keeping it
+ * out of STAGES means the v1 stage sequence, and every progress percentage
+ * derived from position in that array, is unchanged when the flag is off.
+ */
+export const OPTIONAL_STAGES = ["verifying"] as const;
+
+export type OptionalStage = (typeof OPTIONAL_STAGES)[number];
+
+export type Stage = (typeof STAGES)[number] | OptionalStage;
 
 export const STAGE_LABELS: Record<Stage, string> = {
   discovering: "Discovering",
@@ -42,6 +53,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
   optimization: "PDF optimisation",
   naming: "Automatic naming",
   metadata: "Metadata assignment",
+  verifying: "Verifying the document",
   awaiting_approval: "Awaiting approval",
   uploading: "Uploading to storage",
   indexing: "Database indexing",
@@ -80,7 +92,7 @@ export const STATE_LABELS: Record<JobState, string> = {
 };
 
 export function stageIndex(stage: Stage): number {
-  return STAGES.indexOf(stage);
+  return (STAGES as readonly string[]).indexOf(stage);
 }
 
 export function nextStage(stage: Stage): Stage {
@@ -91,7 +103,7 @@ export function nextStage(stage: Stage): Stage {
 export const HOLD_STAGES: Stage[] = ["awaiting_selection", "awaiting_approval"];
 
 export function isStage(value: string): value is Stage {
-  return (STAGES as readonly string[]).includes(value);
+  return (STAGES as readonly string[]).includes(value) || (OPTIONAL_STAGES as readonly string[]).includes(value);
 }
 
 export function isTerminal(state: string): boolean {

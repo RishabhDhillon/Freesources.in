@@ -87,13 +87,13 @@ export async function assertFetchableUrl(raw: string): Promise<URL> {
 
 /* ------------------------------------------------------------------ robots */
 
-type RobotsRules = { disallow: string[]; allow: string[]; fetchedAt: number };
+type RobotsRules = { disallow: string[]; allow: string[]; crawlDelayMs: number; fetchedAt: number };
 const robotsCache = new Map<string, RobotsRules>();
 const ROBOTS_TTL_MS = 6 * 60 * 60 * 1000;
 
 function rulesFrom(text: string, agent: string): RobotsRules {
-  const groups: { agents: string[]; disallow: string[]; allow: string[] }[] = [];
-  let current: { agents: string[]; disallow: string[]; allow: string[] } | null = null;
+  const groups: { agents: string[]; disallow: string[]; allow: string[]; crawlDelayMs: number }[] = [];
+  let current: { agents: string[]; disallow: string[]; allow: string[]; crawlDelayMs: number } | null = null;
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.split("#")[0].trim();
     if (!line) continue;
@@ -101,8 +101,8 @@ function rulesFrom(text: string, agent: string): RobotsRules {
     const key = rawKey.trim().toLowerCase();
     const value = rest.join(":").trim();
     if (key === "user-agent") {
-      if (!current || current.disallow.length || current.allow.length) {
-        current = { agents: [], disallow: [], allow: [] };
+      if (!current || current.disallow.length || current.allow.length || current.crawlDelayMs) {
+        current = { agents: [], disallow: [], allow: [], crawlDelayMs: 0 };
         groups.push(current);
       }
       current.agents.push(value.toLowerCase());
@@ -110,6 +110,9 @@ function rulesFrom(text: string, agent: string): RobotsRules {
       if (value) current.disallow.push(value);
     } else if (key === "allow" && current) {
       if (value) current.allow.push(value);
+    } else if (key === "crawl-delay" && current) {
+      const seconds = Number(value);
+      if (Number.isFinite(seconds) && seconds > 0) current.crawlDelayMs = Math.min(60_000, seconds * 1000);
     }
   }
   const wanted = agent.toLowerCase();
@@ -120,8 +123,19 @@ function rulesFrom(text: string, agent: string): RobotsRules {
   return {
     disallow: chosen.flatMap((group) => group.disallow),
     allow: chosen.flatMap((group) => group.allow),
+    crawlDelayMs: chosen.reduce((max, group) => Math.max(max, group.crawlDelayMs ?? 0), 0),
     fetchedAt: Date.now(),
   };
+}
+
+/** The site's declared Crawl-delay for our user agent, in milliseconds. */
+export async function robotsCrawlDelayMs(target: URL): Promise<number> {
+  try {
+    const rules = await rulesFor(target);
+    return rules.crawlDelayMs ?? 0;
+  } catch {
+    return 0;
+  }
 }
 
 export const ACQUISITION_USER_AGENT = "FreeResourcesBot/1.0 (+https://freeresources.in/about)";
@@ -146,14 +160,14 @@ async function rulesFor(target: URL, fetchImpl: typeof fetch = fetch): Promise<R
       rules = rulesFrom(text, "FreeResourcesBot");
       source = text.trim() ? "fetched" : "absent";
     } else if (response.status === 404 || response.status === 410) {
-      rules = { disallow: [], allow: [], fetchedAt: Date.now() };
+      rules = { disallow: [], allow: [], crawlDelayMs: 0, fetchedAt: Date.now() };
       source = "absent";
     } else {
-      rules = { disallow: [], allow: [], fetchedAt: Date.now() };
+      rules = { disallow: [], allow: [], crawlDelayMs: 0, fetchedAt: Date.now() };
       source = "unreachable";
     }
   } catch {
-    rules = { disallow: [], allow: [], fetchedAt: Date.now() };
+    rules = { disallow: [], allow: [], crawlDelayMs: 0, fetchedAt: Date.now() };
     source = "unreachable";
   }
   robotsCache.set(origin, rules);
@@ -296,6 +310,87 @@ export async function fetchPdf(
       throw new FetchBlocked("The downloaded file is not a PDF.", "not_pdf");
     }
     return { bytes, finalUrl: current.toString(), contentType: "application/pdf", pageUrl: null, robotsWarning };
+  }
+
+  throw new FetchBlocked("Too many redirects.", "too_many_redirects");
+}
+
+/**
+ * Fetches an HTML page with the same gates as `fetchPdf`.
+ *
+ * Used by hub harvest and (Phase 3) the focused crawler. Every redirect hop is
+ * re-validated with `assertFetchableUrl`, robots.txt is consulted per hop, the
+ * body is size-capped while streaming, and a non-HTML answer is rejected.
+ */
+export type FetchedHtml = {
+  html: string;
+  finalUrl: string;
+  contentType: string;
+  robotsWarning?: string;
+  /** Validators, so the next crawl can ask for an unchanged 304. */
+  etag?: string;
+  lastModified?: string;
+};
+
+export async function fetchHtml(
+  url: string,
+  options: {
+    maxBytes?: number;
+    timeoutMs?: number;
+    robotsPolicy?: RobotsPolicy;
+    /** Injection point for tests; production always uses global fetch. */
+    fetchImpl?: typeof fetch;
+    headers?: Record<string, string>;
+  } = {},
+): Promise<FetchedHtml> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const maxBytes = options.maxBytes ?? 1_500_000;
+  const robotsPolicy = options.robotsPolicy ?? "crawler";
+  let current = await assertFetchableUrl(url);
+  let robotsWarning: string | undefined;
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    if (!(await robotsAllows(current))) {
+      if (robotsPolicy === "crawler") {
+        throw new FetchBlocked(`robots.txt disallows ${current.pathname} on ${current.host}.`, "robots_disallowed");
+      }
+      robotsWarning = `robots.txt disallows ${current.host}${current.pathname}; fetched because an administrator supplied this URL.`;
+    }
+    const response = await fetchImpl(current, {
+      redirect: "manual",
+      headers: {
+        "User-Agent": ACQUISITION_USER_AGENT,
+        Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+        ...(options.headers ?? {}),
+      },
+      signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    });
+
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location) throw new FetchBlocked("The source redirected without a location.", "bad_redirect");
+      current = await assertFetchableUrl(new URL(location, current).toString());
+      continue;
+    }
+    if (!response.ok) {
+      throw new FetchBlocked(`The source answered with HTTP ${response.status}.`, `http_${response.status}`);
+    }
+
+    const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+    const bytes = await readCapped(response, maxBytes);
+    if (contentType && !contentType.includes("html") && !contentType.startsWith("text/")) {
+      throw new FetchBlocked("The source returned a document, not a web page.", "not_html");
+    }
+    const etag = response.headers.get("etag") ?? undefined;
+    const lastModified = response.headers.get("last-modified") ?? undefined;
+    return {
+      html: bytes.toString("utf8"),
+      finalUrl: current.toString(),
+      contentType: contentType || "text/html",
+      robotsWarning,
+      ...(etag ? { etag } : {}),
+      ...(lastModified ? { lastModified } : {}),
+    };
   }
 
   throw new FetchBlocked("Too many redirects.", "too_many_redirects");

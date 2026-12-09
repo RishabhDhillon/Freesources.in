@@ -189,6 +189,11 @@ CREATE TABLE IF NOT EXISTS discovery_sources (
   /** Declared syllabus/curriculum index page the crawler starts from. */
   index_url        TEXT,
   enabled          INTEGER NOT NULL DEFAULT 1,
+  /* Per-source crawl limits (Crawler v2 Phase 3). NULL means the default. */
+  max_pages        INTEGER,
+  max_depth        INTEGER,
+  max_pdfs         INTEGER,
+  delay_ms         INTEGER,
   created_at       TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_discovery_sources_enabled ON discovery_sources(enabled, next_check_at);
@@ -221,11 +226,17 @@ CREATE TABLE IF NOT EXISTS discovered_candidates (
   status     TEXT NOT NULL DEFAULT 'candidate'
              CHECK (status IN ('candidate','selected','rejected','duplicate','failed')),
   job_id     TEXT,
+  /* Query template that found this candidate (Crawler v2 Phase 2/4). */
+  template_id TEXT,
+  /* Where it came from (live crawl, hub, archive) and the triage features. */
+  provenance  TEXT,
+  triage_json TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (run_id, url)
 );
 CREATE INDEX IF NOT EXISTS idx_candidates_run ON discovered_candidates(run_id, status);
 CREATE INDEX IF NOT EXISTS idx_candidates_url ON discovered_candidates(url);
+CREATE INDEX IF NOT EXISTS idx_discovered_candidates_template ON discovered_candidates(template_id);
 
 /* ------------------------------------------------------------------- jobs */
 
@@ -402,3 +413,99 @@ CREATE TABLE IF NOT EXISTS research_runs (
   created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_research_runs_created ON research_runs(created_at);
+
+/* ------------------------------------------- verification (Crawler v2, Ph.1) */
+
+CREATE TABLE IF NOT EXISTS candidate_verifications (
+  id          TEXT PRIMARY KEY,
+  job_id      TEXT NOT NULL REFERENCES ingestion_jobs(id) ON DELETE CASCADE,
+  sha256      TEXT NOT NULL,
+  pdf_class   TEXT NOT NULL,
+  trust       INTEGER NOT NULL DEFAULT 0,
+  decision    TEXT NOT NULL CHECK (decision IN ('reject','full_review','quick_review')),
+  vetoes_json TEXT,
+  report_json TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_candidate_verifications_job ON candidate_verifications(job_id);
+CREATE INDEX IF NOT EXISTS idx_candidate_verifications_sha ON candidate_verifications(sha256);
+
+/* Topics come from the published syllabus; they are the ground truth for
+   subject matching. Kept separate so a syllabus change can be re-extracted. */
+CREATE TABLE IF NOT EXISTS subject_topics (
+  id         TEXT PRIMARY KEY,
+  subject_id TEXT NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+  unit_no    INTEGER,
+  topic_text TEXT NOT NULL,
+  source     TEXT NOT NULL DEFAULT 'syllabus',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (subject_id, unit_no, topic_text)
+);
+CREATE INDEX IF NOT EXISTS idx_subject_topics_subject ON subject_topics(subject_id, unit_no);
+
+/* ------------------------------------------- Crawler v2 Phase 2: dedupe etc. */
+
+CREATE TABLE IF NOT EXISTS resource_fingerprints (
+  id         TEXT PRIMARY KEY,
+  sha256     TEXT NOT NULL UNIQUE,
+  simhash    TEXT,
+  phash      TEXT,
+  job_id     TEXT,
+  pages      INTEGER,
+  quality    REAL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_resource_fingerprints_sim ON resource_fingerprints(simhash);
+
+CREATE TABLE IF NOT EXISTS coverage_targets (
+  id             TEXT PRIMARY KEY,
+  university     TEXT NOT NULL,
+  subject_id     TEXT NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+  kind           TEXT NOT NULL,
+  target_count   INTEGER NOT NULL DEFAULT 1,
+  have_count     INTEGER NOT NULL DEFAULT 0,
+  attempts       INTEGER NOT NULL DEFAULT 0,
+  last_attempt_at TEXT,
+  next_attempt_at TEXT,
+  created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (university, subject_id, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_coverage_targets_university ON coverage_targets(university, kind, next_attempt_at);
+
+CREATE TABLE IF NOT EXISTS review_feedback (
+  id          TEXT PRIMARY KEY,
+  job_id      TEXT NOT NULL REFERENCES ingestion_jobs(id) ON DELETE CASCADE,
+  decision    TEXT NOT NULL CHECK (decision IN ('approve','reject')),
+  reason_code TEXT,
+  reviewer    TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_review_feedback_created ON review_feedback(created_at);
+CREATE INDEX IF NOT EXISTS idx_review_feedback_job ON review_feedback(job_id);
+
+CREATE TABLE IF NOT EXISTS verify_usage (
+  day   TEXT NOT NULL,
+  kind  TEXT NOT NULL,
+  units INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, kind)
+);
+
+CREATE TABLE IF NOT EXISTS domain_stats (
+  domain          TEXT PRIMARY KEY,
+  accepted        INTEGER NOT NULL DEFAULT 0,
+  rejected        INTEGER NOT NULL DEFAULT 0,
+  discovered      INTEGER NOT NULL DEFAULT 0,
+  last_crawled_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS query_template_stats (
+  id          TEXT PRIMARY KEY,
+  template_id TEXT NOT NULL,
+  university  TEXT NOT NULL DEFAULT '',
+  kind        TEXT NOT NULL DEFAULT '',
+  runs        INTEGER NOT NULL DEFAULT 0,
+  candidates  INTEGER NOT NULL DEFAULT 0,
+  accepted    INTEGER NOT NULL DEFAULT 0,
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (template_id, university, kind)
+);

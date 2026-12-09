@@ -6,6 +6,7 @@ import ConfirmForm from "@/components/admin/confirm-form";
 import { OUTCOME_LABELS, OUTCOME_RECOVERY, isOutcome, type Outcome } from "@/lib/acquisition/outcomes";
 import { getJob, getJobEvents, getAsset } from "@/lib/acquisition/store";
 import { STAGE_LABELS, STATE_LABELS, type JobState, type Stage } from "@/lib/acquisition/types";
+import { REVIEW_REASON_CODES } from "@/lib/acquisition/verify/config";
 import { formatBytes, formatDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +41,20 @@ export default async function JobDetailPage({
   const versions = asset?.versions ?? [];
 
   const effective = { ...metadata, ...adminMetadata } as Record<string, unknown>;
+
+  // Crawler v2: the verification report summary written by the `verifying` stage.
+  const verification = (payload.verification ?? null) as {
+    decision?: string;
+    trust?: number;
+    pdfClass?: string;
+    vetoes?: string[];
+    reasons?: string[];
+  } | null;
+  const DECISION_LABELS: Record<string, string> = {
+    quick_review: "Quick review",
+    full_review: "Full review",
+    reject: "Rejected by verification",
+  };
 
   // Jobs queued before outcome tracking carry no outcome row. Derive the outcome
   // the pipeline would record today, so their recovery actions — supplying a PDF
@@ -219,6 +234,33 @@ export default async function JobDetailPage({
         </section>
       )}
 
+      {verification ? (
+        <section className="card p-5">
+          <h2 className="text-sm font-semibold">Verification</h2>
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-full bg-paper px-2 py-0.5">
+              {DECISION_LABELS[verification.decision ?? ""] ?? verification.decision ?? "unknown"}
+            </span>
+            <span className="rounded-full bg-paper px-2 py-0.5">Trust {verification.trust ?? 0}/100</span>
+            {verification.pdfClass ? (
+              <span className="rounded-full bg-paper px-2 py-0.5">{verification.pdfClass.replace(/_/g, " ")}</span>
+            ) : null}
+            {(verification.vetoes ?? []).map((veto) => (
+              <span key={veto} className="rounded-full bg-accent-soft px-2 py-0.5 text-accent">
+                {veto}
+              </span>
+            ))}
+          </p>
+          {(verification.reasons ?? []).length ? (
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-[0.7rem] text-muted">
+              {(verification.reasons ?? []).map((reason, index) => (
+                <li key={index}>{reason}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
       <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
         <section className="card p-5">
           <h2 className="text-sm font-semibold">Document metadata</h2>
@@ -358,7 +400,17 @@ export default async function JobDetailPage({
               <input type="hidden" name="action" value="reject_job" />
               <input type="hidden" name="jobId" value={job.id} />
               <div>
-                <label htmlFor="reason" className="label">Rejection reason</label>
+                <label htmlFor="reasonCode" className="label">Reason code</label>
+                <select id="reasonCode" name="reasonCode" className="input w-48" defaultValue="WRONG_SUBJECT">
+                  {REVIEW_REASON_CODES.map((code) => (
+                    <option key={code} value={code}>
+                      {code.replace(/_/g, " ").toLowerCase()}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="reason" className="label">Note for the audit log</label>
                 <input id="reason" name="reason" placeholder="Wrong scheme, poor scan…" className="input w-64" />
               </div>
               <button type="submit" className="btn btn-ghost btn-sm text-red-700">Reject</button>

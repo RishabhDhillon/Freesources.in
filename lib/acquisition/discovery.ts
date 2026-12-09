@@ -1,8 +1,20 @@
 import { all, one, run } from "../db";
 import { webSearch } from "./providers";
+import { createUrlDeduper } from "./discovery/url";
+import { templatesForContext } from "./discovery/query-templates";
+import { harvestHub, isDriveLink } from "./hub-harvest";
+import { planTargets } from "./planner";
+import { archiveCandidates } from "./discovery/archive-cdx";
+import { crawlFocused } from "./discovery/focused-crawler";
+import { domainStats, yieldOf } from "./domain-stats";
+import { triageUrl } from "./triage";
+import { resolveProfile } from "./universities/registry";
+import type { UniversityProfile } from "./universities/types";
 import { ACQUISITION_USER_AGENT, assertFetchableUrl, robotsAllows } from "./safety";
 import { addCandidate, candidateStatus, createJob, createRun, setRunStatus } from "./queue";
 import { auditAcquisition, getSettings, listCoverageGaps } from "./store";
+import { harvestHeadless, shouldUseHeadless } from "./discovery/headless";
+import { addUsage, budgetAllows, pagesUsedToday } from "./verify/ocr";
 
 /**
  * Coverage-driven discovery.
@@ -47,11 +59,22 @@ export type SubjectContext = {
 
 export type DiscoveredUrl = { url: string; title?: string | null; snippet?: string | null; provider: string };
 
+export type DiscoverOptions = {
+  /** Profile used for relevance and URL rules (Phase 2). */
+  profile?: UniversityProfile | null;
+  /** Return HTML results too, so hub harvest can use them (Phase 2). */
+  includeHtml?: boolean;
+  /** Best-first crawl limits; set by the caller when focused_crawler_enabled. */
+  focused?: { maxPages?: number; maxDepth?: number; maxPdfs?: number };
+  domainYield?: number;
+  fetchImpl?: typeof fetch;
+};
+
 export interface SearchProvider {
   id: string;
   label: string;
   configured(): boolean;
-  discover(query: string, context: SubjectContext): Promise<DiscoveredUrl[]>;
+  discover(query: string, context: SubjectContext, options?: DiscoverOptions): Promise<DiscoveredUrl[]>;
 }
 
 /* ------------------------------------------------------------------ sitemap */
@@ -112,14 +135,33 @@ async function sitemapUrls(domain: string): Promise<string[]> {
   return collected;
 }
 
-function relevance(url: string, context: SubjectContext): number {
-  const haystack = decodeURIComponent(url).toLowerCase().replace(/[-_/]+/g, " ");
+/**
+ * Relevance of one link to one subject.
+ *
+ * The haystack is the URL *plus* the anchor text and the parent page title. A
+ * link labelled "DBMS Unit 1" on a page titled "Notes" is academic even though
+ * its URL (`unit1.pdf`) names neither the subject nor the kind (Phase 2).
+ */
+export function relevance(
+  url: string,
+  context: SubjectContext,
+  profile?: UniversityProfile | null,
+  hints?: { anchorText?: string | null; parentTitle?: string | null },
+): number {
+  const haystack = [decodeURIComponent(url), hints?.anchorText ?? "", hints?.parentTitle ?? ""]
+    .join(" ")
+    .toLowerCase()
+    .replace(/[-_/]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   const nameWords = context.subjectName.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length > 2);
   let hits = 0;
   for (const word of nameWords) if (haystack.includes(word)) hits += 1;
   // The requested resource type is a strong signal: a notes job should not be
   // satisfied by an ordinance PDF, and a PYQ job should prefer paper-like URLs.
-  const kindMatches = (KIND_KEYWORDS[context.kind] ?? KIND_KEYWORDS.syllabus).test(haystack);
+  const baseKind = (KIND_KEYWORDS[context.kind] ?? KIND_KEYWORDS.syllabus).test(haystack);
+  const aliases = profile?.kindAliases?.[context.kind as keyof UniversityProfile["kindAliases"]] ?? [];
+  const kindMatches = baseKind || aliases.some((alias) => haystack.includes(String(alias).toLowerCase()));
   if (!kindMatches) return 0;
   const hasSyllabus = /syllab|curricul|course.?structure|scheme/.test(haystack);
   const hasSemester = new RegExp(`sem(ester)?\\s*${context.semester}\\b`).test(haystack);
@@ -183,9 +225,14 @@ function extractHrefs(html: string, base: string): string[] {
 }
 
 /** A document that is plausibly a syllabus/curriculum artefact, by URL alone. */
-export function isAcademicDocument(url: string, kind: ResourceKind = "syllabus"): boolean {
+export function isAcademicDocument(
+  url: string,
+  kind: ResourceKind = "syllabus",
+  profile?: UniversityProfile | null,
+): boolean {
   const haystack = decodeURIComponent(url).toLowerCase();
-  if (/ordinance/i.test(haystack)) return false;
+  const rejects = profile?.rejectUrlPatterns ?? ["ordinance"];
+  if (rejects.some((pattern) => haystack.includes(pattern.toLowerCase()))) return false;
   // Google Drive links carry no .pdf extension, and publishers increasingly
   // serve PDFs from extension-less download routes. Both are real documents.
   if (/drive\.google\.com\/file\/d\//.test(haystack)) return true;
@@ -197,7 +244,11 @@ export function isAcademicDocument(url: string, kind: ResourceKind = "syllabus")
   const keyword = KIND_KEYWORDS[kind] ?? KIND_KEYWORDS.syllabus;
   // A document naming the subject is academic even if its filename omits the
   // kind keyword ("BCS301_2022.pdf" is still a paper for that subject).
-  return keyword.test(haystack) || /bcs|bcs3|sem(ester)?\s*3|b\.?tech/.test(haystack);
+  if (keyword.test(haystack)) return true;
+  if (profile?.filenameHints?.length) {
+    return profile.filenameHints.some((hint) => haystack.includes(hint.toLowerCase()));
+  }
+  return /bcs|bcs3|sem(ester)?\s*3|b\.?tech/.test(haystack);
 }
 
 /**
@@ -215,21 +266,89 @@ class OfficialIndexProvider implements SearchProvider {
     return true;
   }
 
-  async discover(_query: string, context: SubjectContext): Promise<DiscoveredUrl[]> {
-    const sources = await all<{ domain: string; index_url: string | null }>(
-      `SELECT domain, index_url FROM discovery_sources
+  async discover(_query: string, context: SubjectContext, options?: DiscoverOptions): Promise<DiscoveredUrl[]> {
+    const sources = await all<{
+      domain: string;
+      index_url: string | null;
+      max_pages: number | null;
+      max_depth: number | null;
+      max_pdfs: number | null;
+      delay_ms: number | null;
+    }>(
+      `SELECT domain, index_url, max_pages, max_depth, max_pdfs, delay_ms FROM discovery_sources
         WHERE enabled=1 AND kind IN ('official','college')
         ORDER BY credibility DESC LIMIT 3`,
     );
     const found: DiscoveredUrl[] = [];
+
+    if (options?.focused) {
+      // Step 4: the headless fallback is off unless `headless_enabled=1`, and it
+      // spends at most `headless_daily_page_budget` navigations per day.
+      const settings = await getSettings();
+      const headlessEnabled = (settings.headless_enabled ?? "0") === "1";
+      const headlessBudget = Math.max(0, Number(settings.headless_daily_page_budget) || 0);
+      const headless = headlessEnabled
+        ? async (input: { url: string; html: string; anchorCount: number }) => {
+            if (!shouldUseHeadless(input.html, input.anchorCount)) return [];
+            const used = await pagesUsedToday("headless");
+            if (!budgetAllows(used, headlessBudget, 1)) return [];
+            const result = await harvestHeadless(input.url, {
+              accept: (candidate) => isAcademicDocument(candidate, context.kind, options.profile),
+              budgetLeft: headlessBudget - used,
+            });
+            if (result.pages > 0) await addUsage("headless", result.pages);
+            return result.urls;
+          }
+        : undefined;
+
+      // Phase 3: best-first crawl with pruning, trap guards and a token bucket.
+      for (const source of sources) {
+        const started = source.index_url || `https://${source.domain.replace(/^www\./, "")}/`;
+        const result = await crawlFocused({
+          domain: source.domain,
+          startUrl: started,
+          accept: (url) =>
+            isAcademicDocument(url, context.kind, options.profile) || relevance(url, context, options.profile) >= 0.35,
+          anchorRelevance: (anchor, title) =>
+            Math.max(0, Math.min(1, relevance("https://x/", context, options.profile, { anchorText: anchor, parentTitle: title }))),
+          urlRelevance: (url) => Math.max(0, Math.min(1, relevance(url, context, options.profile))),
+          limits: {
+            maxPages: source.max_pages ?? options.focused.maxPages ?? 80,
+            maxDepth: source.max_depth ?? options.focused.maxDepth ?? 2,
+            maxPdfs: source.max_pdfs ?? options.focused.maxPdfs ?? 40,
+            // A per-source override may only slow the crawler down, never speed
+            // it up beyond the polite default.
+            ...(source.delay_ms && source.delay_ms > 0 ? { baseDelayMs: source.delay_ms } : {}),
+          },
+          domainYield: options.domainYield,
+          fetchImpl: options.fetchImpl,
+          headless,
+        });
+        for (const pdf of result.pdfs) {
+          found.push({
+            url: pdf.url,
+            title: pdf.anchorText || pdf.url.split("/").pop() || pdf.url,
+            snippet: pdf.parentTitle || null,
+            provider: this.id,
+          });
+        }
+      }
+      return found;
+    }
+
     for (const source of sources) {
-      const pdfs = await this.crawlDomain(source.domain, context, source.index_url);
+      const pdfs = await this.crawlDomain(source.domain, context, source.index_url, options?.profile ?? null);
       for (const url of pdfs) found.push({ url, title: decodeURIComponent(url.split("/").pop() ?? url), provider: this.id });
     }
     return found;
   }
 
-  private async crawlDomain(domain: string, context: SubjectContext, indexUrl: string | null): Promise<string[]> {
+  private async crawlDomain(
+    domain: string,
+    context: SubjectContext,
+    indexUrl: string | null,
+    profile: UniversityProfile | null = null,
+  ): Promise<string[]> {
     const bare = domain.replace(/^www\./, "");
     const visited = new Set<string>();
     const preferred: { url: string; depth: number }[] = [];
@@ -275,7 +394,7 @@ class OfficialIndexProvider implements SearchProvider {
       if (debug) console.log(`[crawl:${bare}] page ${pages} ${next.url} links=${links.length} pdfs=${pdfs.length}`);
       for (const link of links) {
         if (/\.pdf(\?|#|$)/i.test(link)) {
-          if (isAcademicDocument(link, context.kind) || relevance(link, context) >= 0.35) pdfs.push(link);
+          if (isAcademicDocument(link, context.kind, profile) || relevance(link, context, profile) >= 0.35) pdfs.push(link);
         } else if (next.depth < CRAWL_MAX_DEPTH && link.includes(bare)) {
           const entry = { url: link, depth: next.depth + 1 };
           // Syllabus/curriculum index pages are visited first: AKTU's homepage
@@ -299,7 +418,7 @@ class SitemapProvider implements SearchProvider {
     return true;
   }
 
-  async discover(_query: string, context: SubjectContext): Promise<DiscoveredUrl[]> {
+  async discover(_query: string, context: SubjectContext, options?: DiscoverOptions): Promise<DiscoveredUrl[]> {
     const sources = await all<{ domain: string; credibility: number }>(
       `SELECT domain, credibility FROM discovery_sources
         WHERE enabled=1 AND kind IN ('official','college','repository')
@@ -310,7 +429,7 @@ class SitemapProvider implements SearchProvider {
       const urls = await sitemapUrls(source.domain);
       const pdfs = urls
         .filter((url) => /\.pdf(\?|#|$)/i.test(url))
-        .map((url) => ({ url, score: relevance(url, context) }))
+        .map((url) => ({ url, score: relevance(url, context, options?.profile) }))
         .filter((entry) => entry.score >= 0.3)
         .sort((a, b) => b.score - a.score)
         .slice(0, 12);
@@ -332,7 +451,7 @@ class BraveProvider implements SearchProvider {
     return Boolean(process.env.BRAVE_SEARCH_API_KEY);
   }
 
-  async discover(query: string, _context: SubjectContext): Promise<DiscoveredUrl[]> {
+  async discover(query: string, _context: SubjectContext, options?: DiscoverOptions): Promise<DiscoveredUrl[]> {
     const key = process.env.BRAVE_SEARCH_API_KEY;
     if (!key) return [];
     const url = new URL("https://api.search.brave.com/res/v1/web/search");
@@ -347,7 +466,7 @@ class BraveProvider implements SearchProvider {
       web?: { results?: { url?: string; title?: string; description?: string }[] };
     };
     return (data.web?.results ?? [])
-      .filter((result) => result.url && /\.pdf(\?|#|$)/i.test(result.url))
+      .filter((result) => result.url && (options?.includeHtml || /\.pdf(\?|#|$)/i.test(result.url)))
       .map((result) => ({
         url: result.url!,
         title: result.title ?? null,
@@ -371,11 +490,13 @@ class TavilyProvider implements SearchProvider {
     return Boolean(process.env.TAVILY_API_KEY);
   }
 
-  async discover(query: string, _context: SubjectContext): Promise<DiscoveredUrl[]> {
+  async discover(query: string, _context: SubjectContext, options?: DiscoverOptions): Promise<DiscoveredUrl[]> {
     const [first] = query.split(" | ");
-    const results = await webSearch(first, { count: 20 });
+    // Always Tavily: v1 called webSearch() here, which preferred Brave when
+    // both keys were set, so the "tavily" provider silently duplicated Brave.
+    const results = await webSearch(first, { count: 20, provider: "tavily" });
     return results
-      .filter((result) => /\.pdf(\?|#|$)/i.test(result.url))
+      .filter((result) => options?.includeHtml || /\.pdf(\?|#|$)/i.test(result.url))
       .map((result) => ({ url: result.url, title: result.title, snippet: result.snippet, provider: this.id }));
   }
 }
@@ -404,13 +525,17 @@ const KIND_QUERY_LABEL: Record<ResourceKind, string> = {
   "lab-manual": "lab manual practical file pdf",
 };
 
-export function queriesForSubject(context: SubjectContext): string {
+export function queriesForSubject(context: SubjectContext, profile?: UniversityProfile | null): string {
   const branch = context.branchSlug ? context.branchSlug.replace(/-/g, " ").toUpperCase() : "";
   const kind = KIND_QUERY_LABEL[context.kind] ?? "pdf";
   const year = context.academicYear ? ` ${context.academicYear}` : "";
+  // With a profile the university name and domain come from the profile, not
+  // from an AKTU literal. Without one, the v1 string is unchanged.
+  const prefix = profile ? (profile.shortName ?? profile.queryPrefix ?? profile.name) : "AKTU";
+  const domain = profile?.domains?.[0] ?? "aktu.ac.in";
   return [
-    `AKTU ${context.programmeSlug.replace(/-/g, " ")} ${branch} semester ${context.semester} ${context.subjectName} ${kind}${year}`,
-    `site:aktu.ac.in ${context.subjectName} ${kind} ${context.subjectCode ?? ""}`.trim(),
+    `${prefix} ${context.programmeSlug.replace(/-/g, " ")} ${branch} semester ${context.semester} ${context.subjectName} ${kind}${year}`.replace(/\s+/g, " ").trim(),
+    `site:${domain} ${context.subjectName} ${kind} ${context.subjectCode ?? ""}`.trim(),
   ].join(" | ");
 }
 
@@ -464,6 +589,42 @@ function scoreCandidate(url: string, provider: SearchProvider, domainCredibility
   return Math.round(Math.min(score, 1) * 100) / 100;
 }
 
+/**
+ * Finds a subject code in a URL or filename and looks it up in `subjects`.
+ *
+ * Archive index rows carry no discovery context, so the only honest evidence of
+ * the subject is the printed code (`BCS301`). A miss returns null: the candidate
+ * stays a manual attach rather than inheriting the run's subject.
+ */
+export async function inferSubjectFromUrl(
+  url: string,
+  profile: UniversityProfile | null | undefined,
+): Promise<{ id: string; name: string } | null> {
+  const source = profile?.subjectCodeRegex;
+  if (!source) return null;
+  let regex: RegExp;
+  try {
+    regex = new RegExp(source, "i");
+  } catch {
+    return null;
+  }
+  let haystack = url;
+  try {
+    haystack = decodeURIComponent(url);
+  } catch {
+    // Keep the raw URL; a malformed escape must not hide a code.
+  }
+  const match = haystack.match(regex);
+  if (!match) return null;
+  const code = match[0].toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code.length < 5) return null;
+  const row = await one<{ id: string; name: string }>(
+    "SELECT id, name FROM subjects WHERE upper(replace(code,'-','')) = ? LIMIT 1",
+    [code],
+  ).catch(() => undefined);
+  return row ?? null;
+}
+
 function domainOf(url: string): string | null {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -480,6 +641,29 @@ function detectYear(url: string): number | null {
   return years.length ? Math.max(...years) : null;
 }
 
+/**
+ * Planner targets in the shape the context builder expects. Returns null on any
+ * error so the caller can fall back to `listCoverageGaps()` (spec Phase 2).
+ */
+async function plannedGaps(universitySlug: string, limit: number) {
+  try {
+    const targets = await planTargets(universitySlug, limit, "syllabus");
+    return targets.map((target) => ({
+      subject_id: target.subjectId,
+      name: target.subjectName,
+      code: target.subjectCode,
+      semester: target.semester,
+      programme_short: target.programmeShort,
+      branch_name: target.branchName,
+      university_slug: target.universitySlug,
+      curriculum_id: target.curriculumId,
+      hasSyllabus: 0,
+    }));
+  } catch {
+    return null;
+  }
+}
+
 /* ----------------------------------------------------------------- the run */
 
 export async function executeDiscoveryRun(runId: string, userId: string | null): Promise<void> {
@@ -494,6 +678,12 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
   await setRunStatus(runId, "running");
   const scope = (runRow.scope ? JSON.parse(runRow.scope) : {}) as DiscoveryScope;
   const threshold = Number(settings.auto_select_threshold);
+  const flag = (key: string) => (settings[key] ?? "0").trim().toLowerCase() === "1";
+  const profilesEnabled = flag("profiles_enabled");
+  const hubEnabled = flag("hub_harvest_enabled");
+  const plannerEnabled = flag("planner_enabled");
+  const focusedEnabled = flag("focused_crawler_enabled");
+  const archiveEnabled = flag("archive_cdx_enabled");
 
   const contexts: SubjectContext[] = [];
   if (scope.subjectId) {
@@ -532,8 +722,19 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
     }
   }
 
+  // The default university is a setting, not a hard-coded literal, so a second
+  // university can be crawled without a code change. Seed value is "aktu".
+  const defaultUniversity = settings.default_university || "aktu";
+
+  // Phase 2: the planner ranks targets by demand, gap, freshness and backoff.
+  // It is used only when enabled, and a failure falls back to the v1 query.
+  const universitySlug = scope.universitySlug ?? defaultUniversity;
+  const profile = profilesEnabled ? resolveProfile(universitySlug) : undefined;
+
   if (contexts.length === 0) {
-    const gaps = await listCoverageGaps(scope.universitySlug ?? "aktu", Math.min(Number(scope.limit ?? 5), 25));
+    const gaps =
+      (plannerEnabled ? await plannedGaps(universitySlug, Math.min(Number(scope.limit ?? 5), 25)) : null) ??
+      (await listCoverageGaps(universitySlug, Math.min(Number(scope.limit ?? 5), 25)));
     for (const gap of gaps) {
       if (scope.programmeSlug && gap.programme_short.toLowerCase() !== scope.programmeSlug.toLowerCase()) continue;
       if (scope.semester && gap.semester !== Number(scope.semester)) continue;
@@ -582,6 +783,10 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
   const credibilityFor = (domain: string) =>
     sourceRows.find((row) => domain === row.domain || domain.endsWith(`.${row.domain}`))?.credibility ?? 0.3;
 
+  // Phase 3: domain yield from domain_stats feeds the crawl budget and triage.
+  const statRows = focusedEnabled ? await domainStats().catch(() => []) : [];
+  const yieldFor = (domain: string) => yieldOf(statRows.find((row) => row.domain === domain));
+
   let discovered = 0;
   let selected = 0;
   const errors: string[] = [];
@@ -591,13 +796,59 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
   // limit raises or lowers that cap (hard maximum 30 documents per run).
   const AUTO_QUEUE_PER_RUN = Math.min(Math.max(Number(scope.limit ?? 5), 1), 30);
   let autoQueued = 0;
+  // One run, one document set: providers overlap heavily, and a Brave hit with
+  // utm parameters is the same file as the sitemap entry without them.
+  const dedupe = createUrlDeduper();
+
+  // Hub pages: HTML search results, never jobs (Phase 2).
+  const MAX_HUBS_PER_CONTEXT = 10;
+  const hubQueue: { hub: DiscoveredUrl; context: SubjectContext; templateId: string | null }[] = [];
+  const hubsPerContext = new Map<string, number>();
+  let hubs = 0;
 
   for (const context of contexts) {
-    const query = queriesForSubject(context);
+    const template = profilesEnabled
+      ? (() => {
+          const list = templatesForContext(
+            {
+              subjectName: context.subjectName,
+              subjectCode: context.subjectCode,
+              branchSlug: context.branchSlug,
+              programmeSlug: context.programmeSlug,
+              semester: context.semester,
+              kind: context.kind,
+              academicYear: context.academicYear,
+            },
+            profile,
+          );
+          const preferred =
+            context.kind === "pyq" || context.kind === "solved-papers"
+              ? "code_pyq_year"
+              : context.kind === "notes"
+                ? "subject_branch_notes"
+                : "subject_kind";
+          return list.find((entry) => entry.id === preferred) ?? list[0];
+        })()
+      : null;
+    const query = template ? template.query : queriesForSubject(context);
+    if (template) {
+      await run(
+        `INSERT INTO query_template_stats (id, template_id, university, kind, runs)
+         VALUES (?, ?, ?, ?, 1)
+         ON CONFLICT(template_id, university, kind) DO UPDATE SET runs = runs + 1, updated_at = datetime('now')`,
+        [`qt-${template.id}-${context.universitySlug}-${context.kind}`, template.id, context.universitySlug, context.kind],
+      ).catch(() => undefined);
+    }
+
     for (const provider of providers) {
       let results: DiscoveredUrl[] = [];
       try {
-        results = await provider.discover(query, context);
+        results = await provider.discover(query, context, {
+          profile,
+          includeHtml: hubEnabled,
+          focused: focusedEnabled ? {} : undefined,
+          domainYield: yieldFor(query.match(/site:([a-z0-9.-]+)/i)?.[1] ?? ""),
+        });
       } catch (error) {
         errors.push(`${provider.id}: ${error instanceof Error ? error.message : "provider failed"}`);
         continue;
@@ -607,11 +858,36 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
         const domain = domainOf(result.url);
         if (!domain) continue;
         if (!domainAllowed(domain)) continue;
+        const documentLike =
+          /\.pdf(\?|#|$)/i.test(result.url) || /\/(download|getfile|viewdocument|file)\b/i.test(result.url);
+        if (!documentLike) {
+          // An HTML hit is a hub candidate: fetched once, links extracted, never
+          // turned into a job by itself.
+          const used = hubsPerContext.get(context.subjectId) ?? 0;
+          if (hubEnabled && used < MAX_HUBS_PER_CONTEXT && dedupe.add(`hub:${result.url}`)) {
+            hubsPerContext.set(context.subjectId, used + 1);
+            hubQueue.push({ hub: result, context, templateId: template?.id ?? null });
+          }
+          continue;
+        }
+        if (!dedupe.add(result.url)) continue;
         try {
           await assertFetchableUrl(result.url);
         } catch {
           continue;
         }
+
+        // Phase 3: a HEAD triage can save a whole download.
+        let triage: Awaited<ReturnType<typeof triageUrl>> | null = null;
+        if (focusedEnabled) {
+          triage = await triageUrl(result.url, {
+            anchorText: result.title,
+            domainYield: yieldFor(domain),
+            profile,
+          });
+          if (triage.action === "skip") continue;
+        }
+
         const score = scoreCandidate(result.url, provider, credibilityFor(domain), context);
         const id = await addCandidate({
           runId,
@@ -621,7 +897,13 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
           snippet: result.snippet,
           sourceId: sourceRows.find((row) => row.domain === domain)?.id ?? null,
           score,
-          reason: JSON.stringify({ note: `${provider.label} · query: ${query.split(" | ")[0]}`, context }),
+          templateId: template?.id ?? null,
+          provenance: "live",
+          reason: JSON.stringify({
+            note: `${provider.label} · query: ${query.split(" | ")[0]}`,
+            context,
+            ...(triage ? { triage: triage.features, triage_score: triage.score } : {}),
+          }),
         });
         if (!id) continue;
         discovered += 1;
@@ -650,7 +932,90 @@ export async function executeDiscoveryRun(runId: string, userId: string | null):
     }
   }
 
-  const stats = { contexts: contexts.length, providers: providers.map((p) => p.id), discovered, selected, errors: errors.slice(0, 5) };
+  // Archive channels (Phase 3): candidates only, never jobs.
+  if (archiveEnabled) {
+    const domains = sourceRows.slice(0, 3).map((row) => row.domain);
+    for (const domain of domains) {
+      try {
+        const found = await archiveCandidates(domain);
+        for (const candidate of found.slice(0, 40)) {
+          if (!dedupe.add(candidate.url)) continue;
+          // An archive row has no subject context of its own. The subject code
+          // in the URL or filename is real evidence; without it the candidate
+          // stays a manual attach instead of guessing from the run.
+          const inferred = await inferSubjectFromUrl(candidate.url, profile);
+          const id = await addCandidate({
+            runId,
+            url: candidate.url,
+            domain: domainOf(candidate.url) ?? domain,
+            title: candidate.url.split("/").pop() ?? null,
+            score: candidate.provenance === "archive" ? 0.5 : 0.45,
+            provenance: candidate.provenance,
+            reason: JSON.stringify({
+              note: "Archive index (Common Crawl / Wayback)",
+              provenance: candidate.provenance,
+              capturedAt: candidate.capturedAt,
+              requires_manual_download: candidate.provenance === "archive",
+              ...(inferred
+                ? { subjectId: inferred.id, subjectName: inferred.name, subjectFrom: "code_in_url" }
+                : { manual_attach: true }),
+            }),
+          });
+          if (id) discovered += 1;
+        }
+      } catch (error) {
+        errors.push(`archive ${domain}: ${error instanceof Error ? error.message : "CDX failed"}`);
+      }
+    }
+  }
+
+  // Hub harvest: one hop, through fetchHtml() and therefore through the same
+  // SSRF, robots and size gates as a document download.
+            for (const { hub, context, templateId } of hubQueue) {
+    try {
+      const harvested = await harvestHub(hub.url, {
+        accept: (url) =>
+          isAcademicDocument(url, context.kind, profile) ||
+          relevance(url, context, profile, { parentTitle: hub.title }) >= 0.35,
+      });
+      hubs += 1;
+      for (const url of [...harvested.pdfs, ...harvested.drive]) {
+        if (!dedupe.add(url)) continue;
+        const domain = domainOf(url);
+        if (!domain) continue;
+        if (!domainAllowed(domain)) continue;
+        try {
+          await assertFetchableUrl(url);
+        } catch {
+          continue;
+        }
+        const anchored = relevance(url, context, profile, { anchorText: harvested.title, parentTitle: hub.title });
+        const score = Math.round(Math.min(0.95, 0.45 + anchored * 0.4) * 100) / 100;
+        const id = await addCandidate({
+          runId,
+          url,
+          domain,
+          title: harvested.title ?? hub.title ?? url.split("/").pop() ?? null,
+          snippet: hub.snippet ?? null,
+          sourceId: sourceRows.find((row) => row.domain === domain)?.id ?? null,
+          score,
+          templateId,
+          provenance: "hub",
+          reason: JSON.stringify({
+            note: `Hub page · ${hub.url}`,
+            context,
+            via_hub: hub.url,
+            requires_manual_download: isDriveLink(url),
+          }),
+        });
+        if (id) discovered += 1;
+      }
+    } catch (error) {
+      errors.push(`hub ${hub.url}: ${error instanceof Error ? error.message : "harvest failed"}`);
+    }
+  }
+
+  const stats = { contexts: contexts.length, providers: providers.map((p) => p.id), hubs, discovered, selected, errors: errors.slice(0, 5) };
   await setRunStatus(runId, "completed", { stats });
   await auditAcquisition(userId, "acquisition.discovery.completed", "discovery_run", runId, stats);
 }
