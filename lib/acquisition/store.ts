@@ -17,6 +17,8 @@ export const ACQUISITION_SETTING_DEFAULTS: Record<string, string> = {
   ai_review_threshold: "0.45",
   ocr_enabled: "0",
   scheduler_enabled: "0",
+  /** Explicit opt-in for recurring source discovery; absent/0 means paused. */
+  automatic_discovery_enabled: "0",
   last_daily_run_at: "",
   last_weekly_run_at: "",
   /** Acquisition Crawler v2, Phase 1: open and verify every downloaded PDF. */
