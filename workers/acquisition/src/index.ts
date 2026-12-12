@@ -68,10 +68,9 @@ async function jobIdFor(sourceUrl: string, subjectId: string): Promise<string> {
 /**
  * Kill switch for this Worker's own automation.
  *
- * `acquisition_settings.cloudflare_crawler_enabled` defaults to `1` so the v1
- * behaviour is unchanged. When it is `0`, `scheduled()` and `queue()` do nothing:
- * no discovery run is created and no workflow starts. A missing row or a failed
- * read keeps the crawler on, so a database blip cannot silently stop collection.
+ * `acquisition_settings.cloudflare_crawler_enabled` must be explicitly `1`.
+ * Missing settings or a D1 read failure keep the Worker paused (fail closed).
+ * This is the emergency stop for scheduled discovery and queue consumers.
  */
 async function automaticDiscoveryEnabled(env: Env): Promise<boolean> {
   try {
@@ -90,10 +89,9 @@ async function cloudflareCrawlerEnabled(env: Env): Promise<boolean> {
     const row = await env.DB.prepare(
       "SELECT value FROM acquisition_settings WHERE key = 'cloudflare_crawler_enabled'",
     ).first<{ value: string }>();
-    if (!row) return true;
-    return String(row.value).trim() !== "0";
+    return row?.value === "1";
   } catch {
-    return true;
+    return false;
   }
 }
 
