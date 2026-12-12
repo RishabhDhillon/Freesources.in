@@ -30,9 +30,8 @@ UPDATE ingestion_jobs
        lease_owner=NULL,
        lease_expires_at=NULL,
        updated_at=datetime('now'),
-       last_error=COALESCE(last_error, 'Paused by safety migration 0014: previously discovered candidate job.')
- WHERE candidate_id IS NOT NULL
-   AND state IN ('queued','running','retry_scheduled');
+       last_error=COALESCE(last_error, 'Paused by safety migration 0014: unattended acquisition is disabled.')
+ WHERE state IN ('queued','running','retry_scheduled');
 
 INSERT INTO acquisition_settings (key, value, updated_at)
 VALUES ('cloudflare_crawler_enabled', '0', datetime('now'))
