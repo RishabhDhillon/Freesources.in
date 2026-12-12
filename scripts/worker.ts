@@ -37,10 +37,21 @@ function log(message: string, detail?: unknown): void {
 }
 
 async function runDiscoveryQueue(): Promise<boolean> {
-  const pending = await one<{ id: string; triggered_by: string | null }>(
-    "SELECT id, triggered_by FROM discovery_runs WHERE status = 'queued' ORDER BY created_at ASC LIMIT 1",
+  const pending = await one<{ id: string; triggered_by: string | null; mode: string; scope: string | null }>(
+    "SELECT id, triggered_by, mode, scope FROM discovery_runs WHERE status = 'queued' ORDER BY created_at ASC LIMIT 1",
   );
   if (!pending) return false;
+
+  // Scheduled discovery is opt-in. Park already-queued scheduled runs while
+  // leaving administrator-created one-off runs available for deliberate use.
+  let scheduledReason = "";
+  try { scheduledReason = String((JSON.parse(pending.scope ?? "{}") as { reason?: string }).reason ?? ""); } catch { /* malformed scope */ }
+  const isScheduled = pending.mode === "scheduled" || scheduledReason === "daily" || scheduledReason === "weekly-source-recheck";
+  if (isScheduled && (await getSettings()).automatic_discovery_enabled !== "1") {
+    await setRunStatus(pending.id, "paused");
+    log("scheduled discovery parked; automatic_discovery_enabled is off", { runId: pending.id });
+    return true;
+  }
 
   await setRunStatus(pending.id, "running");
   log("discovery run started", { runId: pending.id });
@@ -112,7 +123,7 @@ async function retentionTickIfDue(): Promise<void> {
 
 async function schedulerTick(): Promise<void> {
   const settings = await getSettings();
-  if (settings.scheduler_enabled !== "1") return;
+  if (settings.automatic_discovery_enabled !== "1" || settings.scheduler_enabled !== "1") return;
 
   if (await dueForDaily()) {
     const runId = randomUUID();
