@@ -33,3 +33,7 @@ UPDATE ingestion_jobs
        last_error=COALESCE(last_error, 'Paused by safety migration 0014: previously discovered candidate job.')
  WHERE candidate_id IS NOT NULL
    AND state IN ('queued','running','retry_scheduled');
+
+INSERT INTO acquisition_settings (key, value, updated_at)
+VALUES ('cloudflare_crawler_enabled', '0', datetime('now'))
+ON CONFLICT(key) DO UPDATE SET value='0', updated_at=datetime('now');
