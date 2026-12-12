@@ -18,7 +18,7 @@ loadEnv();
 
 import { all, one, run } from "../lib/db";
 import { executeDiscoveryRun } from "../lib/acquisition/discovery";
-import { leaseNextJob, recordEvent, setRunStatus } from "../lib/acquisition/queue";
+import { leaseNextJob, parsePayload, recordEvent, setJobState, setRunStatus } from "../lib/acquisition/queue";
 import { processJob } from "../lib/acquisition/pipeline";
 import { getSettings, setSetting } from "../lib/acquisition/store";
 import { pruneRejectedFiles } from "../lib/acquisition/retention";
@@ -69,6 +69,24 @@ async function runDiscoveryQueue(): Promise<boolean> {
 async function processOneJob(): Promise<boolean> {
   const job = await leaseNextJob(WORKER_ID, 300);
   if (!job) return false;
+
+  // When automatic source discovery is paused, do not continue ingesting
+  // previously discovered candidates. Explicit admin-supplied URLs/uploads
+  // remain eligible for manual processing.
+  if (job.candidate_id) {
+    const settings = await getSettings();
+    const payload = parsePayload(job);
+    const origin = String(payload.sourceProvider ?? "");
+    const importMode = String(payload.importMode ?? "");
+    const manual = origin === "manual" || origin === "manual-selection" ||
+      importMode === "manual_url" || importMode === "manual_upload";
+    if (settings.automatic_discovery_enabled !== "1" && !manual) {
+      await setJobState(job.id, "paused", "Paused because unattended source discovery is disabled. Resume explicitly when ready.");
+      log("candidate ingestion parked; automatic discovery is disabled", { jobId: job.id });
+      return true;
+    }
+  }
+
   log("job leased", { jobId: job.id, stage: job.stage, attempt: job.attempt });
   const started = Date.now();
   await processJob(job.id);
