@@ -19,6 +19,23 @@ import type { Env, WorkflowParams } from "./types";
 const MAX_BYTES = 40 * 1024 * 1024;
 const MAX_TEXT_CHARS = 60_000;
 
+async function isPaused(env: Env, jobId: string): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT state FROM ingestion_jobs WHERE id = ?")
+    .bind(jobId)
+    .first<{ state: string }>();
+  return !row || row.state === "paused" || row.state === "cancelled";
+}
+
+async function pauseCheckpoint(env: Env, jobId: string, step: WorkflowStep, name: string): Promise<boolean> {
+  const paused = await step.do(`pause-check-${name}`, async () => isPaused(env, jobId));
+  if (!paused) return false;
+  await step.do(`pause-record-${name}`, async () => {
+    await event(env, jobId, "paused", "paused", "info", "Ingestion paused by the administrator; stored originals and metadata are preserved.");
+    return { paused: true };
+  });
+  return true;
+}
+
 async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -54,6 +71,10 @@ export class IngestionWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
     const { jobId, sourceUrl, profile, idempotencyKey } = event_.payload;
     const env = this.env;
 
+    if (await pauseCheckpoint(env, jobId, step, "start")) {
+      return { jobId, paused: true, published: false };
+    }
+
     await step.do("mark-running", async () => {
       await env.DB.prepare(
         "UPDATE ingestion_jobs SET stage='downloading', state='running', attempt=attempt+1, updated_at=datetime('now') WHERE id=?",
@@ -63,6 +84,10 @@ export class IngestionWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
       await event(env, jobId, "downloading", "running", "info", `Workflow started for ${sourceUrl}`);
       return { idempotencyKey };
     });
+
+    if (await pauseCheckpoint(env, jobId, step, "before-download")) {
+      return { jobId, paused: true, published: false };
+    }
 
     /* 1. Download once and store the original by content hash. */
     const stored = await step.do(
@@ -91,6 +116,10 @@ export class IngestionWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
         return { sha, key, sizeBytes: bytes.byteLength, deduplicated: Boolean(existing) };
       },
     );
+
+    if (await pauseCheckpoint(env, jobId, step, "before-processing")) {
+      return { jobId, paused: true, published: false, originalKey: stored.key };
+    }
 
     /* 2. Validate, extract and compress inside the container. */
     const processed = await step.do(
@@ -133,6 +162,10 @@ export class IngestionWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
       },
     );
 
+    if (await pauseCheckpoint(env, jobId, step, "before-classification")) {
+      return { jobId, paused: true, published: false, originalKey: stored.key };
+    }
+
     /* 3. Evidence-only classification, from the real extracted text. */
     const classification = await step.do("classify", async () => {
       if (processed.status !== "ok") {
@@ -148,6 +181,10 @@ export class IngestionWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
         confidence: evidence.confidence,
       };
     });
+
+    if (await pauseCheckpoint(env, jobId, step, "before-metadata")) {
+      return { jobId, paused: true, published: false, originalKey: stored.key };
+    }
 
     /* 4. Persist metadata. Never inside a resource row yet: a human approves. */
     const assetId = await step.do("persist-metadata", async () => {
@@ -234,6 +271,10 @@ export class IngestionWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
         return { timedOut: true };
       });
       return { jobId, assetId, published: false, reason: "approval timed out" };
+    }
+
+    if (await pauseCheckpoint(env, jobId, step, "before-publish")) {
+      return { jobId, assetId, paused: true, published: false };
     }
 
     /* 6. Copy the approved serving version into the published bucket. */
