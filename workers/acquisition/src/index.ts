@@ -73,6 +73,18 @@ async function jobIdFor(sourceUrl: string, subjectId: string): Promise<string> {
  * no discovery run is created and no workflow starts. A missing row or a failed
  * read keeps the crawler on, so a database blip cannot silently stop collection.
  */
+async function automaticDiscoveryEnabled(env: Env): Promise<boolean> {
+  try {
+    const row = await env.DB.prepare(
+      "SELECT value FROM acquisition_settings WHERE key = 'automatic_discovery_enabled'",
+    ).first<{ value: string }>();
+    // Fail closed: a missing setting or D1 read failure must never start a crawl.
+    return row?.value === "1";
+  } catch {
+    return false;
+  }
+}
+
 async function cloudflareCrawlerEnabled(env: Env): Promise<boolean> {
   try {
     const row = await env.DB.prepare(
@@ -278,8 +290,8 @@ export default {
   },
 
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
-    if (!(await cloudflareCrawlerEnabled(env))) {
-      console.log(`[cron] ${controller.cron} skipped: cloudflare_crawler_enabled=0.`);
+    if (!(await automaticDiscoveryEnabled(env))) {
+      console.log(`[cron] ${controller.cron} skipped: automatic_discovery_enabled is not explicitly set to 1.`);
       return;
     }
     // "0 2 * * *" daily gap discovery, "0 3 * * 1" weekly source recheck.
