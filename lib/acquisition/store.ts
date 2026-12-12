@@ -57,7 +57,7 @@ export const ACQUISITION_SETTING_DEFAULTS: Record<string, string> = {
    * `0` to stop that path without deleting the deployment; the Node worker and
    * the site are unaffected.
    */
-  cloudflare_crawler_enabled: "1",
+  cloudflare_crawler_enabled: "0",
 
   /* ------------------------------------------- Worker maintenance */
   /** Delete rejected staged files on its own, without the scheduler. */
