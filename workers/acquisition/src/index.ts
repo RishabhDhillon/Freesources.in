@@ -97,13 +97,17 @@ async function cloudflareCrawlerEnabled(env: Env): Promise<boolean> {
   }
 }
 
-async function startWorkflow(env: Env, jobId: string): Promise<"started" | "already_running"> {
+async function startWorkflow(env: Env, jobId: string): Promise<"started" | "already_running" | "paused" | "missing"> {
   const row = await env.DB.prepare("SELECT payload, stage, state FROM ingestion_jobs WHERE id = ?").bind(jobId).first<{
     payload: string | null;
     stage: string;
     state: string;
   }>();
-  const payload = row?.payload ? (JSON.parse(row.payload) as Record<string, unknown>) : {};
+  if (!row) return "missing";
+  if (row.state === "paused" || row.state === "cancelled" || row.state === "completed" || row.state === "rejected") {
+    return "paused";
+  }
+  const payload = row.payload ? (JSON.parse(row.payload) as Record<string, unknown>) : {};
   const params = {
     jobId,
     sourceUrl: String(payload.sourceUrl ?? ""),
@@ -274,9 +278,32 @@ export default {
           const result = await startWorkflow(env, message.body.jobId);
           if (result === "already_running") {
             console.log(`[queue] duplicate delivery for job ${message.body.jobId}; workflow already exists.`);
+          } else if (result === "paused") {
+            console.log(`[queue] job ${message.body.jobId} is paused/terminal; no workflow started.`);
+          } else if (result === "missing") {
+            console.warn(`[queue] job ${message.body.jobId} no longer exists; message acknowledged.`);
           }
           message.ack();
         } else if (message.body.type === "discover") {
+          const run = await env.DB.prepare("SELECT mode, scope, status FROM discovery_runs WHERE id = ?")
+            .bind(message.body.runId)
+            .first<{ mode: string; scope: string | null; status: string }>();
+          if (!run || run.status !== "queued") {
+            console.log(`[queue] discovery run ${message.body.runId} is absent or not queued; no crawl started.`);
+            message.ack();
+            continue;
+          }
+          let reason = "";
+          try { reason = String((JSON.parse(run.scope ?? "{}") as { reason?: string }).reason ?? ""); } catch { /* malformed scope */ }
+          const scheduledRun = run.mode === "scheduled" || reason === "daily" || reason === "weekly-source-recheck";
+          if (scheduledRun && !(await automaticDiscoveryEnabled(env))) {
+            await env.DB.prepare(
+              "UPDATE discovery_runs SET status='paused', error='Automatic discovery is disabled; resume only after explicit administrator reactivation.' WHERE id=? AND status='queued'",
+            ).bind(message.body.runId).run();
+            console.log(`[queue] scheduled discovery ${message.body.runId} parked; automatic discovery is disabled.`);
+            message.ack();
+            continue;
+          }
           await runDiscovery(env, message.body.runId);
           message.ack();
         } else {
