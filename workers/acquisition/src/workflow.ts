@@ -260,6 +260,10 @@ export class IngestionWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
       return id;
     });
 
+    if (await pauseCheckpoint(env, jobId, step, "before-approval-wait")) {
+      return { jobId, assetId, paused: true, published: false };
+    }
+
     /* 5. Wait for a human. This is a real durable wait, not a poll loop. */
     const approval = await step
       .waitForEvent<{ approvedAt: string }>("await-approval", { type: "approval", timeout: "7 days" })
