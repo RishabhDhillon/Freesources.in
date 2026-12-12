@@ -77,7 +77,7 @@ export class IngestionWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
 
     await step.do("mark-running", async () => {
       await env.DB.prepare(
-        "UPDATE ingestion_jobs SET stage='downloading', state='running', attempt=attempt+1, updated_at=datetime('now') WHERE id=?",
+        "UPDATE ingestion_jobs SET stage='downloading', state='running', attempt=attempt+1, updated_at=datetime('now') WHERE id=? AND state <> 'paused'",
       )
         .bind(jobId)
         .run();
@@ -248,7 +248,7 @@ export class IngestionWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
       }
 
       await env.DB.prepare(
-        "UPDATE ingestion_jobs SET asset_id=?, stage='awaiting_approval', state='awaiting_approval', progress=92, updated_at=datetime('now') WHERE id=?",
+        "UPDATE ingestion_jobs SET asset_id=?, stage='awaiting_approval', state='awaiting_approval', progress=92, updated_at=datetime('now') WHERE id=? AND state <> 'paused'",
       )
         .bind(id, jobId)
         .run();
