@@ -34,15 +34,6 @@ export default async function CoursePage({ params }: { params: Promise<{ slug: s
     <>
       <div className="border-b border-line bg-surface/60">
         <div className="mx-auto max-w-7xl px-4 py-9 sm:px-6 lg:px-8">
-          <nav className="text-xs text-muted" aria-label="Breadcrumb">
-            <Link href="/" className="hover:text-primary">
-              Home
-            </Link>
-            <span className="mx-1.5">/</span>
-            <span>Courses</span>
-            <span className="mx-1.5">/</span>
-            <span className="text-ink">{programme.shortName}</span>
-          </nav>
           <p className="eyebrow mt-4">{programme.level}</p>
           <h1 className="mt-2 text-[2rem] leading-tight sm:text-[2.5rem]">{programme.name}</h1>
           {programme.description && (

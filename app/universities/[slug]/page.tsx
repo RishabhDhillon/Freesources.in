@@ -70,18 +70,6 @@ export default async function UniversityPage({
     <>
       <div className="border-b border-line bg-surface/60">
         <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
-          <nav className="text-xs text-muted" aria-label="Breadcrumb">
-            <Link href="/" className="hover:text-primary">
-              Home
-            </Link>
-            <span className="mx-1.5">/</span>
-            <Link href="/universities" className="hover:text-primary">
-              Universities
-            </Link>
-            <span className="mx-1.5">/</span>
-            <span className="text-ink">{university.shortName}</span>
-          </nav>
-
           <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h1 className="text-[1.9rem] leading-tight sm:text-[2.35rem]">{university.name}</h1>

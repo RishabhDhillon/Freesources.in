@@ -81,26 +81,6 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
 
       <div className="border-b border-line bg-surface/60">
         <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
-          <nav className="flex flex-wrap items-center gap-1.5 text-xs text-muted" aria-label="Breadcrumb">
-            <Link href="/" className="hover:text-primary">
-              Home
-            </Link>
-            <span>/</span>
-            <Link href={`/universities/${resource.universitySlug}`} className="hover:text-primary">
-              {resource.universityShort}
-            </Link>
-            <span>/</span>
-            <Link href={`/courses/${resource.programmeSlug}`} className="hover:text-primary">
-              {resource.programmeShort}
-            </Link>
-            <span>/</span>
-            <Link href={`/subjects/${resource.subjectSlug}`} className="hover:text-primary">
-              {resource.subjectName}
-            </Link>
-            <span>/</span>
-            <span className="text-ink">{resource.categoryName}</span>
-          </nav>
-
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <span className="chip border-transparent bg-mint text-primary">{resource.categoryName}</span>
             {resource.session && <span className="chip">{resource.session}</span>}

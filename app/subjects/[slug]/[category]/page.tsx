@@ -55,24 +55,6 @@ export default async function SubjectCategoryPage({
     <>
       <div className="border-b border-line bg-surface/60">
         <div className="mx-auto max-w-5xl px-4 py-7 sm:px-6 lg:px-8">
-          <nav className="flex flex-wrap items-center gap-1.5 text-xs text-muted" aria-label="Breadcrumb">
-            <Link href="/" className="hover:text-primary">Home</Link>
-            <span>/</span>
-            <Link href={`/universities/${subject.universitySlug}`} className="hover:text-primary">
-              {subject.universityShort}
-            </Link>
-            <span>/</span>
-            <span>{subject.programmeShort}</span>
-            <span>/</span>
-            <span>Semester {subject.semester}</span>
-            <span>/</span>
-            <Link href={`/subjects/${subject.slug}`} className="hover:text-primary">
-              {subject.name}
-            </Link>
-            <span>/</span>
-            <span className="text-ink">{label}</span>
-          </nav>
-
           <h1 className="mt-3 text-[1.8rem] leading-tight sm:text-[2.2rem]">{label}</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted">{blurb}</p>
           <p className="mt-2 flex flex-wrap items-center gap-2 text-[0.72rem] text-muted">
