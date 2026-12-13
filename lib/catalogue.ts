@@ -105,7 +105,7 @@ export type CatalogueItem = {
   fileName: string | null;
   /** Resource detail page, when one exists. */
   openHref: string | null;
-  /** Inline PDF viewer. */
+  /** Reader with Parrot AI beside the document (raw PDF for revision sheets). */
   previewHref: string | null;
   /** Attachment download. */
   downloadHref: string | null;
@@ -316,7 +316,9 @@ export async function listCatalogueItems(subjectId: string, subjectCode: string 
       updatedAt: String(row.updatedAt),
       fileName: row.fileName,
       openHref: `/resource/${row.slug}`,
-      previewHref: `/api/preview/${row.fileId}`,
+      // "Preview" opens the reader, where Parrot sits beside the page. The raw
+      // PDF stays available through /api/preview and the reader's own toolbar.
+      previewHref: `/read/${row.fileId}`,
       downloadHref: `/api/download/${row.fileId}`,
     });
   }

@@ -32,7 +32,7 @@ export default function CatalogueItemCard({
   const actions = (
     <div className="flex flex-wrap gap-1.5">
       {item.previewHref && (
-        <a href={item.previewHref} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+        <a href={item.previewHref} className="btn btn-secondary btn-sm">
           <ExternalLink size={12} /> Preview
         </a>
       )}

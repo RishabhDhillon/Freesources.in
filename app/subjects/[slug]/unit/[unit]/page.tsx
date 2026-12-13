@@ -47,7 +47,7 @@ function UnitItem({ item }: { item: CatalogueItem }) {
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {item.previewHref && (
-          <a href={item.previewHref} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+          <a href={item.previewHref} className="btn btn-secondary btn-sm">
             <ExternalLink size={12} /> Preview
           </a>
         )}
