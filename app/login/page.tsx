@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 
 import AuthForm from "@/components/auth-form";
 import GoogleSignIn from "@/components/google-signin";
-import LearnerNameForm from "@/components/learner-name-form";
 import { getCurrentUser } from "@/lib/auth";
 import { googleConfig } from "@/lib/oauth";
 import { first, type SearchParams } from "@/lib/params";
@@ -48,19 +47,16 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <span className="text-primary">·</span> Read every PDF with Parrot AI beside it.
           </li>
           <li className="flex gap-2">
-            <span className="text-primary">·</span> Keep Your bookmarks, downloads and AI usage in one place.
+            <span className="text-primary">·</span> Keep your bookmarks, downloads and AI usage in one place.
           </li>
           <li className="flex gap-2">
-            <span className="text-primary">·</span> Hide your name or change it whenever you want.
+            <span className="text-primary">·</span> Change your display name whenever you want.
           </li>
         </ul>
       </div>
 
       <div className="rounded-2xl border border-line bg-surface p-6 shadow-sm">
         <h2 className="text-lg font-semibold">Log in or create your profile</h2>
-        <p className="mt-1 text-xs leading-relaxed text-muted">
-          Your display name will appear in the OKNotes Learners community. You can hide it anytime from your profile.
-        </p>
 
         {errorKey && ERRORS[errorKey] && (
           <p className="mt-4 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger" role="alert">
@@ -71,19 +67,6 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <div className="mt-5">
           <GoogleSignIn next={nextPath} configured={googleConfig().configured} />
         </div>
-
-        <div className="my-5 flex items-center gap-3 text-[0.68rem] uppercase tracking-wide text-muted">
-          <span className="h-px flex-1 bg-line" />
-          or continue with a name
-          <span className="h-px flex-1 bg-line" />
-        </div>
-
-        <LearnerNameForm next={nextPath ?? null} />
-
-        <p className="mt-4 text-[0.7rem] leading-relaxed text-muted">
-          A name-only profile is a guest profile, not a verified account: it is stored on this browser and does not
-          prove who you are. Signing in with Google later links the same profile, so nothing is lost.
-        </p>
 
         <details className="mt-5 border-t border-line pt-4">
           <summary className="cursor-pointer text-xs font-medium text-muted hover:text-ink">

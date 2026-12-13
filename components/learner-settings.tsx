@@ -150,25 +150,12 @@ export default function LearnerSettings({
             disabled={busy || publicListing}
             className="btn btn-secondary btn-sm"
           >
-            Show my name
-          </button>
-          <button
-            type="button"
-            onClick={() => void setListing(false)}
-            disabled={busy || !publicListing}
-            className="btn btn-ghost btn-sm"
-          >
-            Hide my name
-          </button>
-          <button
-            type="button"
-            onClick={() => void setListing(false)}
-            disabled={busy || !publicListing}
-            className="btn btn-ghost btn-sm text-danger"
-          >
-            Remove my public listing
+            Show my name in Our Learners
           </button>
         </div>
+        <p className="mt-2 text-[0.68rem] leading-relaxed text-muted">
+          Once your name is listed it stays visible. Contact us if you need it removed.
+        </p>
       </div>
 
       <div className="border-t border-line pt-4">
