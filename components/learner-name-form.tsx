@@ -22,8 +22,10 @@ export default function LearnerNameForm({ next }: { next: string | null }) {
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(data.error || "Could not save your name.");
-      if (next && next.startsWith("/")) window.location.href = next;
-      else window.location.href = "/my-learning?welcome=1";
+      // A new guest profile picks a university once, then continues to where
+      // they were going. Skipping the picker still honours that destination.
+      const destination = next && next.startsWith("/") ? next : "/my-learning?welcome=1";
+      window.location.href = `/welcome/university?next=${encodeURIComponent(destination)}`;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not save your name.");
       setBusy(false);

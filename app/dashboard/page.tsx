@@ -3,9 +3,11 @@ import Link from "next/link";
 import { ArrowRight, FileUp, Upload } from "lucide-react";
 
 import LogoutButton from "@/components/logout-button";
+import UniversityTag from "@/components/university-tag";
 import { all } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
+import { getLearner } from "@/lib/learners";
 
 export const metadata: Metadata = {
   title: "My dashboard",
@@ -34,6 +36,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 export default async function DashboardPage() {
   const user = await requireUser();
+  const profile = await getLearner(user.id);
 
   const contributions = await all<ContributionRow>(
     `SELECT c.id, c.public_id AS publicId, c.title, c.status, c.created_at AS createdAt,
@@ -55,7 +58,12 @@ export default async function DashboardPage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="eyebrow">Your account</p>
-          <h1 className="mt-2 text-[2rem] leading-tight">Hello, {user.name.split(" ")[0]}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <h1 className="text-[2rem] leading-tight">Hello, {user.name.split(" ")[0]}</h1>
+            {profile?.universityShort && (
+              <UniversityTag shortName={profile.universityShort} name={profile.universityName} size="md" />
+            )}
+          </div>
           <p className="mt-1 text-sm text-muted">{user.email}</p>
         </div>
         <div className="flex items-center gap-2">

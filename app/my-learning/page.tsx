@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import LearnerSettings from "@/components/learner-settings";
+import UniversityTag from "@/components/university-tag";
 import { getCurrentUser } from "@/lib/auth";
-import { getLearningHistory, getLearner } from "@/lib/learners";
+import { getLearningHistory, getLearner, listUniversityOptions } from "@/lib/learners";
 import { readUsage, limits } from "@/lib/ai-quota";
 import { one } from "@/lib/db";
 
@@ -38,20 +39,40 @@ export default async function MyLearningPage() {
   }
 
   const profile = await getLearner(user.id);
-  const [history, usage, linked] = await Promise.all([
+  const [history, usage, linked, universities] = await Promise.all([
     getLearningHistory(user.id),
     readUsage(user.id),
     one<{ google_sub: string | null }>("SELECT google_sub FROM users WHERE id = ?", [user.id]),
+    listUniversityOptions(),
   ]);
   const config = limits();
   const googleLinked = Boolean(linked?.google_sub);
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-12">
-      <h1 className="text-3xl font-semibold">My Learning</h1>
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="text-3xl font-semibold">My Learning</h1>
+        {profile?.universityShort && (
+          <UniversityTag shortName={profile.universityShort} name={profile.universityName} size="md" />
+        )}
+      </div>
       <p className="mt-1 text-sm text-muted">
         {profile ? `Signed in as ${profile.displayName}` : user.name} · {googleLinked ? "synced to your Google account" : "this browser only"}
       </p>
+
+      {profile && !profile.universitySlug && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-mint/60 px-4 py-3">
+          <div>
+            <p className="text-sm font-medium">Choose your university</p>
+            <p className="mt-0.5 text-xs text-muted">
+              It adds a tag to your profile and helps you find students from your university.
+            </p>
+          </div>
+          <Link href="/welcome/university?next=/my-learning" className="btn btn-primary btn-sm">
+            Choose university
+          </Link>
+        </div>
+      )}
 
       <section className="mt-8 grid gap-4 md:grid-cols-2">
         <div className="rounded-xl border border-line bg-surface p-4">
@@ -133,7 +154,9 @@ export default async function MyLearningPage() {
         </div>
       </section>
 
-      {profile && <LearnerSettings profile={profile} googleLinked={googleLinked} />}
+      {profile && (
+        <LearnerSettings profile={profile} googleLinked={googleLinked} universities={universities} />
+      )}
     </div>
   );
 }

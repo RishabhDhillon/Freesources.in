@@ -25,7 +25,31 @@ export type LearnerProfile = {
   semester: number | null;
   language: string;
   createdAt: string;
+  /** Slug of the university the student picked, or null when none is chosen. */
+  universitySlug: string | null;
+  universityName: string | null;
+  universityShort: string | null;
 };
+
+export type UniversityOption = { slug: string; name: string; shortName: string };
+
+/** Only a published university can be attached to a profile. */
+export async function findUniversity(slug: string): Promise<UniversityOption | null> {
+  return (
+    (await one<UniversityOption>(
+      `SELECT slug, name, short_name AS shortName FROM universities
+        WHERE slug = ? AND status = 'published'`,
+      [slug],
+    )) ?? null
+  );
+}
+
+export async function listUniversityOptions(): Promise<UniversityOption[]> {
+  return await all<UniversityOption>(
+    `SELECT slug, name, short_name AS shortName FROM universities
+      WHERE status = 'published' ORDER BY featured DESC, name`,
+  );
+}
 
 const GUEST_PASSWORD = "guest:none";
 const MAX_NAME = 60;
@@ -82,9 +106,15 @@ export async function getLearner(userId: string): Promise<LearnerProfile | null>
     semester: number | null;
     language: string;
     created_at: string;
+    university_slug: string | null;
+    university_name: string | null;
+    university_short: string | null;
   }>(
-    `SELECT user_id, display_name, public_listing, course, branch, semester, language, created_at
-       FROM learner_profiles WHERE user_id = ?`,
+    `SELECT p.user_id, p.display_name, p.public_listing, p.course, p.branch, p.semester, p.language,
+            p.created_at, p.university_slug, u.name AS university_name, u.short_name AS university_short
+       FROM learner_profiles p
+       LEFT JOIN universities u ON u.slug = p.university_slug
+      WHERE p.user_id = ?`,
     [userId],
   );
   if (!row) return null;
@@ -97,6 +127,9 @@ export async function getLearner(userId: string): Promise<LearnerProfile | null>
     semester: row.semester === null ? null : Number(row.semester),
     language: row.language ?? "en",
     createdAt: row.created_at,
+    universitySlug: row.university_slug,
+    universityName: row.university_name,
+    universityShort: row.university_short,
   };
 }
 
@@ -109,10 +142,19 @@ export async function updateLearner(
     branch?: string | null;
     semester?: number | null;
     language?: string;
+    universitySlug?: string | null;
   },
 ): Promise<LearnerProfile | null> {
   const current = await getLearner(userId);
   if (!current) return null;
+
+  // The university is validated here as well as in the route, so no caller can
+  // store a free-text or unpublished value.
+  if (patch.universitySlug) {
+    const found = await findUniversity(patch.universitySlug);
+    if (!found) throw new Error("Choose a university from the list.");
+    patch = { ...patch, universitySlug: found.slug };
+  }
 
   if (patch.displayName !== undefined) {
     const next = cleanName(patch.displayName);
@@ -127,7 +169,8 @@ export async function updateLearner(
 
   await run(
     `UPDATE learner_profiles
-        SET public_listing = ?, course = ?, branch = ?, semester = ?, language = ?, updated_at = datetime('now')
+        SET public_listing = ?, course = ?, branch = ?, semester = ?, language = ?, university_slug = ?,
+            updated_at = datetime('now')
       WHERE user_id = ?`,
     [
       patch.publicListing === undefined ? (current.publicListing ? 1 : 0) : patch.publicListing ? 1 : 0,
@@ -135,6 +178,7 @@ export async function updateLearner(
       patch.branch === undefined ? current.branch : patch.branch,
       patch.semester === undefined ? current.semester : patch.semester,
       patch.language === undefined ? current.language : patch.language,
+      patch.universitySlug === undefined ? current.universitySlug : patch.universitySlug,
       userId,
     ],
   );
@@ -247,18 +291,21 @@ export async function signInWithGoogle(
   const bySub = await one<{ id: string }>("SELECT id FROM users WHERE google_sub = ?", [identity.sub]);
   if (bySub) userId = bySub.id;
 
+  // An existing account with the same Google-verified email wins over a guest
+  // row on this browser. Upgrading the guest first would leave two accounts for
+  // one person, which is exactly what must not happen.
+  if (!userId && email) {
+    const byEmail = await one<{ id: string }>("SELECT id FROM users WHERE lower(email) = ?", [email]);
+    if (byEmail) {
+      await run("UPDATE users SET google_sub = ? WHERE id = ? AND google_sub IS NULL", [identity.sub, byEmail.id]);
+      userId = byEmail.id;
+    }
+  }
+
   if (!userId && currentUserId) {
     await run("UPDATE users SET google_sub = ? WHERE id = ? AND google_sub IS NULL", [identity.sub, currentUserId]);
     userId = currentUserId;
     linkedGuest = true;
-  }
-
-  if (!userId && email) {
-    const byEmail = await one<{ id: string }>("SELECT id FROM users WHERE lower(email) = ?", [email]);
-    if (byEmail) {
-      await run("UPDATE users SET google_sub = ? WHERE id = ?", [identity.sub, byEmail.id]);
-      userId = byEmail.id;
-    }
   }
 
   if (!userId) {
@@ -301,23 +348,107 @@ export async function signInWithGoogle(
   };
 }
 
-export type PublicLearner = { displayName: string; course: string | null; branch: string | null; semester: number | null; joined: string };
+export type PublicLearner = {
+  displayName: string;
+  course: string | null;
+  branch: string | null;
+  semester: number | null;
+  joined: string;
+  universitySlug: string | null;
+  universityName: string | null;
+  universityShort: string | null;
+};
 
-/** Only profiles that explicitly opted in. Never includes ids or sessions. */
-export async function listPublicLearners(limit = 60): Promise<PublicLearner[]> {
-  const rows = await all<{ display_name: string; course: string | null; branch: string | null; semester: number | null; created_at: string }>(
-    `SELECT display_name, course, branch, semester, created_at
-       FROM learner_profiles WHERE public_listing = 1
-      ORDER BY created_at DESC LIMIT ?`,
-    [Math.min(Math.max(limit, 1), 200)],
+export type PublicLearnerPage = {
+  items: PublicLearner[];
+  total: number;
+  page: number;
+  pages: number;
+};
+
+/** Only profiles that explicitly opted in. Never includes ids, emails or sessions. */
+export async function listPublicLearners(options: {
+  university?: string;
+  page?: number;
+  pageSize?: number;
+} = {}): Promise<PublicLearnerPage> {
+  const pageSize = Math.min(Math.max(options.pageSize ?? 24, 1), 60);
+  const page = Math.max(options.page ?? 1, 1);
+  const clauses = ["p.public_listing = 1"];
+  const params: unknown[] = [];
+
+  if (options.university) {
+    clauses.push("p.university_slug = ?");
+    params.push(options.university);
+  }
+
+  const where = `WHERE ${clauses.join(" AND ")}`;
+  const totalRow = await one<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM learner_profiles p ${where}`,
+    params,
   );
-  return rows.map((row) => ({
-    displayName: row.display_name,
-    course: row.course,
-    branch: row.branch,
-    semester: row.semester === null ? null : Number(row.semester),
-    joined: row.created_at,
-  }));
+  const total = Number(totalRow?.count ?? 0);
+
+  const rows = await all<{
+    display_name: string;
+    course: string | null;
+    branch: string | null;
+    semester: number | null;
+    created_at: string;
+    university_slug: string | null;
+    university_name: string | null;
+    university_short: string | null;
+  }>(
+    `SELECT p.display_name, p.course, p.branch, p.semester, p.created_at,
+            p.university_slug, u.name AS university_name, u.short_name AS university_short
+       FROM learner_profiles p
+       LEFT JOIN universities u ON u.slug = p.university_slug
+       ${where}
+      ORDER BY p.created_at DESC
+      LIMIT ? OFFSET ?`,
+    [...params, pageSize, (page - 1) * pageSize],
+  );
+
+  return {
+    items: rows.map((row) => ({
+      displayName: row.display_name,
+      course: row.course,
+      branch: row.branch,
+      semester: row.semester === null ? null : Number(row.semester),
+      joined: row.created_at,
+      universitySlug: row.university_slug,
+      universityName: row.university_name,
+      universityShort: row.university_short,
+    })),
+    total,
+    page,
+    pages: Math.max(1, Math.ceil(total / pageSize)),
+  };
+}
+
+/**
+ * Public learner counts for every published university (zero included, so the
+ * filter list stays complete), plus the number who have not chosen one.
+ */
+export async function learnerUniversityCounts(): Promise<{
+  universities: (UniversityOption & { count: number })[];
+  unselected: number;
+}> {
+  const rows = await all<{ slug: string; name: string; shortName: string; count: number }>(
+    `SELECT u.slug, u.name, u.short_name AS shortName, COUNT(p.user_id) AS count
+       FROM universities u
+       LEFT JOIN learner_profiles p ON p.university_slug = u.slug AND p.public_listing = 1
+      WHERE u.status = 'published'
+      GROUP BY u.id
+      ORDER BY count DESC, u.name`,
+  );
+  const unselected = await one<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM learner_profiles WHERE public_listing = 1 AND university_slug IS NULL`,
+  );
+  return {
+    universities: rows.map((row) => ({ ...row, count: Number(row.count) })),
+    unselected: Number(unselected?.count ?? 0),
+  };
 }
 
 export async function countLearners(): Promise<{ total: number; publicCount: number }> {

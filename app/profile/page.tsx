@@ -4,10 +4,11 @@ import { redirect } from "next/navigation";
 
 import LearnerSettings from "@/components/learner-settings";
 import LogoutButton from "@/components/logout-button";
+import UniversityTag from "@/components/university-tag";
 import { limits, readUsage } from "@/lib/ai-quota";
 import { getCurrentUser } from "@/lib/auth";
 import { one } from "@/lib/db";
-import { getLearner } from "@/lib/learners";
+import { getLearner, listUniversityOptions } from "@/lib/learners";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,7 @@ export default async function ProfilePage() {
 
   const usage = await readUsage(user.id);
   const config = limits();
+  const universities = await listUniversityOptions();
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-12">
@@ -52,7 +54,12 @@ export default async function ProfilePage() {
             {displayName.slice(0, 1).toUpperCase()}
           </span>
           <div>
-            <h1 className="text-2xl font-semibold">{displayName}</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-semibold">{displayName}</h1>
+              {profile.universityShort && (
+                <UniversityTag shortName={profile.universityShort} name={profile.universityName} size="md" />
+              )}
+            </div>
             <p className="mt-1 text-xs text-muted">
               {googleLinked ? "Google account" : "Guest profile"} ·{" "}
               {profile.publicListing ? "Listed in Our Learners" : "Not listed publicly"}
@@ -89,7 +96,7 @@ export default async function ProfilePage() {
         </div>
       </section>
 
-      <LearnerSettings profile={profile} googleLinked={googleLinked} />
+      <LearnerSettings profile={profile} googleLinked={googleLinked} universities={universities} />
 
       <div className="mt-6 flex flex-wrap gap-3 text-xs">
         <Link href="/my-learning" className="btn btn-secondary btn-sm">
