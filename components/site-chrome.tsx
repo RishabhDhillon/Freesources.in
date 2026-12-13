@@ -34,6 +34,19 @@ export default function SiteChrome({
     );
   }
 
+  // The reader is a workspace: the document and Parrot fill the whole screen,
+  // so the site header, footer and the site-wide assistant stay out of it.
+  if (isReader) {
+    return (
+      <>
+        <main id="main" className="h-dvh w-full overflow-hidden">
+          {children}
+        </main>
+        <LearnerGate />
+      </>
+    );
+  }
+
   return (
     <>
       {header}

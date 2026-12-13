@@ -23,8 +23,8 @@ export default function GoogleSignIn({
         <p className="font-medium text-ink">Google sign-in is not configured on this environment yet.</p>
         <p className="mt-1">
           An administrator needs to set <code className="font-mono">GOOGLE_CLIENT_ID</code> and{" "}
-          <code className="font-mono">GOOGLE_CLIENT_SECRET</code> as Worker secrets. Until then you can continue
-          with a name below.
+          <code className="font-mono">GOOGLE_CLIENT_SECRET</code> as Worker secrets. Until then, an administrator can
+          sign in with the email form below.
         </p>
       </div>
     );

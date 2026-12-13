@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bird, Loader2, Mic, MicOff, Send, Volume2, VolumeX, X } from "lucide-react";
+import { Bird, Loader2, Mic, MicOff, RotateCcw, Send, Volume2, VolumeX, X } from "lucide-react";
 
 import Markdown from "@/components/markdown";
 import { speakableText } from "@/lib/chat-format";
@@ -362,6 +362,20 @@ export default function ParrotAI() {
               </div>
             </div>
             <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setTurns([]);
+                  setPendingQuestion(null);
+                  setError("");
+                  askedIds.current = [];
+                }}
+                aria-label="Start a new conversation"
+                title="New chat"
+                className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-ink"
+              >
+                <RotateCcw size={15} />
+              </button>
               <button
                 type="button"
                 onClick={toggleSpeech}

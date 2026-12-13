@@ -5,7 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import PdfReader from "@/components/pdf-reader";
 import { getCurrentUser } from "@/lib/auth";
 import { one } from "@/lib/db";
-import { recordViewOnce } from "@/lib/learners";
+import { getLearner, recordViewOnce } from "@/lib/learners";
 import { readStoredFile } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
@@ -68,6 +68,9 @@ export default async function ReaderPage({ params }: { params: Promise<{ fileId:
   if (!file) notFound();
 
   await recordViewOnce(user.id, file.resourceId, file.subjectId);
+  // The university the student already saved. It is sent to Parrot as academic
+  // context only; no email, token or personal detail leaves the server.
+  const learner = await getLearner(user.id);
 
   // The page count is read from the stored PDF itself, never estimated.
   let pageCount: number | null = null;
@@ -93,6 +96,9 @@ export default async function ReaderPage({ params }: { params: Promise<{ fileId:
       semester={file.semester}
       unitNo={file.unitNo}
       categoryName={file.categoryName}
+      university={learner?.universityName ?? null}
+      course={learner?.course ?? null}
+      branch={learner?.branch ?? null}
     />
   );
 }

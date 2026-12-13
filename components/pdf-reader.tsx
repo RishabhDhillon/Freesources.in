@@ -12,11 +12,13 @@ import {
   Maximize2,
   Minimize2,
   RotateCcw,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 
 import ParrotPanel from "@/components/parrot-panel";
+import SelectionPopover, { type SelectionAction, type SelectionActionRequest } from "@/components/selection-popover";
 
 type PdfViewport = { width: number; height: number; transform: number[] };
 type PdfTextItem = { str?: string; transform: number[]; width: number; height: number; fontName?: string };
@@ -38,6 +40,9 @@ type Pdfjs = {
 
 const MIN_SCALE = 0.5;
 const MAX_SCALE = 4;
+// The Parrot panel takes this share of the workspace when it is open.
+const MIN_PANEL = 26;
+const MAX_PANEL = 48;
 
 const BUTTON =
   "inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2 text-[0.72rem] font-medium text-ink transition hover:border-primary/40 hover:text-primary disabled:opacity-40";
@@ -53,6 +58,9 @@ export default function PdfReader({
   semester,
   unitNo,
   categoryName,
+  university,
+  course,
+  branch,
 }: {
   fileId: string;
   resourceSlug: string;
@@ -64,6 +72,9 @@ export default function PdfReader({
   semester: number;
   unitNo: number | null;
   categoryName: string;
+  university: string | null;
+  course: string | null;
+  branch: string | null;
 }) {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState<number | null>(pageCount);
@@ -74,8 +85,13 @@ export default function PdfReader({
   const [error, setError] = useState("");
   const [pageText, setPageText] = useState("");
   const [selectedText, setSelectedText] = useState("");
+  // The workspace is the reader plus Parrot, nothing else. Parrot is beside the
+  // page on a large screen and is a bottom sheet on a phone.
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelWidth, setPanelWidth] = useState(36);
   const [showParrot, setShowParrot] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [request, setRequest] = useState<SelectionActionRequest | null>(null);
 
   const docRef = useRef<PdfDocumentProxy | null>(null);
   const pdfjsRef = useRef<Pdfjs | null>(null);
@@ -83,6 +99,8 @@ export default function PdfReader({
   const textRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const scrollMemory = useRef(0);
   const renderTask = useRef<{ cancel(): void } | null>(null);
 
   // Load the document once. Rendering follows the page and zoom state.
@@ -105,7 +123,7 @@ export default function PdfReader({
         docRef.current = doc;
         setTotal(doc.numPages);
       } catch {
-        if (!cancelled) setError("This PDF could not be opened in the reader. You can still download it below.");
+        if (!cancelled) setError("This PDF could not be opened in the reader. You can still download it.");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -208,6 +226,14 @@ export default function PdfReader({
     return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
   }, []);
 
+  // Opening or closing Parrot must not move the student in the document.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (scrollerRef.current) scrollerRef.current.scrollTop = scrollMemory.current;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [panelOpen]);
+
   function goTo(next: number) {
     if (!total) return;
     setPage(Math.min(total, Math.max(1, next)));
@@ -228,6 +254,57 @@ export default function PdfReader({
     if (selection && selection.length > 1) setSelectedText(selection.slice(0, 1500));
   }
 
+  function toggleParrot() {
+    scrollMemory.current = scrollerRef.current?.scrollTop ?? 0;
+    if (window.matchMedia("(min-width: 1024px)").matches) setPanelOpen((current) => !current);
+    else setShowParrot((current) => !current);
+  }
+
+  function startResize(event: React.PointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const box = layoutRef.current?.getBoundingClientRect();
+    if (!box || box.width === 0) return;
+
+    const move = (pointer: PointerEvent) => {
+      const next = 100 - ((pointer.clientX - box.left) / box.width) * 100;
+      setPanelWidth(Math.min(MAX_PANEL, Math.max(MIN_PANEL, next)));
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      document.body.style.userSelect = "";
+    };
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  }
+
+  function nudgeSplit(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const step = event.key === "ArrowLeft" ? 3 : -3;
+    setPanelWidth((current) => Math.min(MAX_PANEL, Math.max(MIN_PANEL, current + step)));
+  }
+
+  function handleSelectionAction(text: string, action: SelectionAction) {
+    setSelectedText(text);
+    setRequest({
+      id: Date.now(),
+      selection: text,
+      send: action !== "ask",
+      mode: "explain",
+      message:
+        action === "simplify"
+          ? "Simplify this passage in simple language and add a short example."
+          : "Explain this selected passage in simple language.",
+    });
+    scrollMemory.current = scrollerRef.current?.scrollTop ?? 0;
+    if (window.matchMedia("(min-width: 1024px)").matches) setPanelOpen(true);
+    else setShowParrot(true);
+  }
+
   const context = useMemo(
     () => ({
       fileId,
@@ -240,104 +317,125 @@ export default function PdfReader({
       pageNumber: page,
       pageText,
       selectedText,
+      university,
+      course,
+      branch,
     }),
-    [fileId, title, subjectName, subjectCode, semester, unitNo, categoryName, page, pageText, selectedText],
+    [fileId, title, subjectName, subjectCode, semester, unitNo, categoryName, page, pageText, selectedText, university, course, branch],
   );
 
+  // One panel, always mounted, in one place. CSS decides whether it is the
+  // desktop side panel, a phone bottom sheet, or closed. Keeping it mounted is
+  // what preserves the conversation across layout changes.
+  const panelWrap = [
+    "min-w-0 shrink-0",
+    panelOpen ? "lg:w-[var(--panel-w)]" : "lg:hidden",
+    showParrot
+      ? "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 max-lg:h-[82vh] max-lg:bg-paper max-lg:p-2 max-lg:shadow-2xl"
+      : "max-lg:hidden",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <div className="mx-auto max-w-[100rem] px-3 py-5 sm:px-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <Link
-            href={`/resource/${resourceSlug}`}
-            className="inline-flex items-center gap-1 text-[0.7rem] text-muted hover:text-primary"
-          >
-            <ArrowLeft size={12} /> Back to the resource page
-          </Link>
-          <h1 className="mt-1 truncate text-lg font-semibold sm:text-xl">{title}</h1>
-          <p className="mt-0.5 truncate text-[0.72rem] text-muted">
+    <div
+      className="flex h-dvh w-full flex-col overflow-hidden bg-paper"
+      style={{ "--panel-w": `${panelWidth}%` } as React.CSSProperties}
+    >
+      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-surface px-3 py-2">
+        <Link
+          href={`/resource/${resourceSlug}`}
+          className="inline-flex shrink-0 items-center gap-1 text-[0.72rem] text-muted transition hover:text-primary"
+        >
+          <ArrowLeft size={14} />
+          <span className="hidden sm:inline">Resource page</span>
+        </Link>
+
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold leading-tight">{title}</p>
+          <p className="truncate text-[0.66rem] text-muted">
             {subjectCode ? `${subjectCode} · ` : ""}
             {subjectName} · Semester {semester}
             {unitNo ? ` · Unit ${unitNo}` : ""} · {categoryName}
           </p>
         </div>
-        <a href={`/api/download/${fileId}`} className="btn btn-secondary btn-sm">
-          <Download size={14} /> Download
-        </a>
-      </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_25rem]">
-        <div ref={viewerRef} className="min-w-0 overflow-hidden rounded-2xl border border-line bg-surface">
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-paper px-2.5 py-2">
-            <button type="button" className={BUTTON} onClick={() => goTo(page - 1)} disabled={page <= 1} aria-label="Previous page">
-              <ChevronLeft size={14} />
-            </button>
-            <div className="flex items-center gap-1 text-[0.72rem]">
-              <input
-                aria-label="Page number"
-                type="number"
-                min={1}
-                max={total ?? undefined}
-                value={page}
-                onChange={(event) => goTo(Number(event.target.value) || 1)}
-                className="input h-8 w-14 px-2 py-0 text-center text-[0.72rem]"
-              />
-              <span className="text-muted">/ {total ?? "…"}</span>
-            </div>
-            <button
-              type="button"
-              className={BUTTON}
-              onClick={() => goTo(page + 1)}
-              disabled={!total || page >= total}
-              aria-label="Next page"
-            >
-              <ChevronRight size={14} />
-            </button>
-
-            <span className="mx-1 hidden h-5 w-px bg-line sm:block" aria-hidden="true" />
-
-            <button type="button" className={BUTTON} onClick={() => zoom(-0.15)} aria-label="Zoom out">
-              <ZoomOut size={14} />
-            </button>
-            <button
-              type="button"
-              className={BUTTON}
-              onClick={() => {
-                setFit("none");
-                setScale(1.15);
-                setDisplayScale(1.15);
-              }}
-              title="Reset zoom"
-            >
-              <RotateCcw size={13} /> {Math.round(displayScale * 100)}%
-            </button>
-            <button type="button" className={BUTTON} onClick={() => zoom(0.15)} aria-label="Zoom in">
-              <ZoomIn size={14} />
-            </button>
-            <button
-              type="button"
-              className={`${BUTTON} ${fit === "width" ? "border-primary/50 text-primary" : ""}`}
-              onClick={() => setFit("width")}
-            >
-              Fit width
-            </button>
-            <button
-              type="button"
-              className={`${BUTTON} ${fit === "none" ? "border-primary/50 text-primary" : ""}`}
-              onClick={() => setFit("none")}
-            >
-              Actual
-            </button>
-            <button type="button" className={BUTTON} onClick={toggleFullscreen} aria-label="Full-screen document">
-              {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-              <span className="hidden sm:inline">{fullscreen ? "Exit" : "Full screen"}</span>
-            </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" className={BUTTON} onClick={() => goTo(page - 1)} disabled={page <= 1} aria-label="Previous page">
+            <ChevronLeft size={14} />
+          </button>
+          <div className="flex items-center gap-1 text-[0.72rem]">
+            <input
+              aria-label="Page number"
+              type="number"
+              min={1}
+              max={total ?? undefined}
+              value={page}
+              onChange={(event) => goTo(Number(event.target.value) || 1)}
+              className="input h-8 w-14 px-2 py-0 text-center text-[0.72rem]"
+            />
+            <span className="text-muted">/ {total ?? "…"}</span>
           </div>
-
-          <div
-            ref={scrollerRef}
-            className="max-h-[calc(100vh-13rem)] min-h-[24rem] overflow-auto bg-surface-2 p-4"
+          <button
+            type="button"
+            className={BUTTON}
+            onClick={() => goTo(page + 1)}
+            disabled={!total || page >= total}
+            aria-label="Next page"
           >
+            <ChevronRight size={14} />
+          </button>
+
+          <span className="mx-1 hidden h-5 w-px bg-line sm:block" aria-hidden="true" />
+
+          <button type="button" className={BUTTON} onClick={() => zoom(-0.15)} aria-label="Zoom out">
+            <ZoomOut size={14} />
+          </button>
+          <button
+            type="button"
+            className={BUTTON}
+            onClick={() => {
+              setFit("none");
+              setScale(1.15);
+              setDisplayScale(1.15);
+            }}
+            title="Reset zoom"
+          >
+            <RotateCcw size={13} /> {Math.round(displayScale * 100)}%
+          </button>
+          <button type="button" className={BUTTON} onClick={() => zoom(0.15)} aria-label="Zoom in">
+            <ZoomIn size={14} />
+          </button>
+          <button
+            type="button"
+            className={`${BUTTON} ${fit === "width" ? "border-primary/50 text-primary" : ""}`}
+            onClick={() => setFit("width")}
+          >
+            Fit width
+          </button>
+          <button
+            type="button"
+            className={`${BUTTON} ${fit === "none" ? "border-primary/50 text-primary" : ""}`}
+            onClick={() => setFit("none")}
+          >
+            Actual
+          </button>
+          <button type="button" className={BUTTON} onClick={toggleFullscreen} aria-label="Full-screen document">
+            {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            <span className="hidden sm:inline">{fullscreen ? "Exit" : "Full screen"}</span>
+          </button>
+          <a
+            href={`/api/download/${fileId}`}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-2.5 text-[0.72rem] font-medium text-on-primary transition hover:bg-primary-hover"
+          >
+            <Download size={13} /> Download PDF
+          </a>
+        </div>
+      </header>
+
+      <div ref={layoutRef} className="relative flex min-h-0 flex-1">
+        <div ref={viewerRef} className="min-w-0 flex-1 overflow-hidden bg-surface">
+          <div ref={scrollerRef} className="h-full overflow-auto bg-surface-2 p-4">
             {loading && (
               <p className="flex items-center justify-center gap-2 py-16 text-xs text-muted">
                 <Loader2 size={14} className="animate-spin" /> Opening {fileName}…
@@ -363,32 +461,79 @@ export default function PdfReader({
             </div>
             {!loading && !error && (
               <p className="mx-auto mt-3 max-w-xl text-center text-[0.68rem] text-muted">
-                Select text with your cursor, then use “Explain selection” in Parrot. Text selection follows the
-                document&apos;s own text layer; a scanned page without one can still be discussed using the page number.
+                Select text to ask Parrot about it. A scanned page without a text layer can still be discussed by page
+                number.
               </p>
             )}
           </div>
         </div>
 
-        <div
-          className={
-            showParrot
-              ? "fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto bg-paper p-2 shadow-2xl lg:static lg:z-auto lg:max-h-none lg:overflow-visible lg:bg-transparent lg:p-0 lg:shadow-none"
-              : "hidden lg:block"
-          }
-        >
-          <ParrotPanel document={context} open onClose={() => setShowParrot(false)} />
+        {panelOpen && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize the notes and Parrot panels"
+            aria-valuenow={Math.round(panelWidth)}
+            aria-valuemin={MIN_PANEL}
+            aria-valuemax={MAX_PANEL}
+            tabIndex={0}
+            onPointerDown={startResize}
+            onKeyDown={nudgeSplit}
+            className="group hidden w-2 shrink-0 cursor-col-resize touch-none items-center justify-center border-l border-line bg-surface lg:flex"
+          >
+            <span className="h-20 w-1 rounded-full bg-line transition group-hover:bg-primary/50 group-focus:bg-primary/50" />
+          </div>
+        )}
+
+        <div className={panelWrap}>
+          <ParrotPanel
+            document={context}
+            open
+            request={request}
+            onClearSelection={() => setSelectedText("")}
+            onClose={() => {
+              scrollMemory.current = scrollerRef.current?.scrollTop ?? 0;
+              if (window.matchMedia("(min-width: 1024px)").matches) setPanelOpen(false);
+              else setShowParrot(false);
+            }}
+          />
         </div>
       </div>
 
+      <SelectionPopover root={scrollerRef} onAction={handleSelectionAction} />
+
       <button
         type="button"
-        onClick={() => setShowParrot(true)}
-        className="fixed bottom-5 right-4 z-40 inline-flex items-center gap-2 rounded-full bg-primary px-4 py-3 text-sm font-medium text-on-primary shadow-lg lg:hidden"
+        onClick={toggleParrot}
+        aria-expanded={panelOpen || showParrot}
         aria-controls="parrot-panel"
+        className={[
+          "fixed bottom-5 right-4 z-40 hidden items-center gap-2 rounded-full bg-primary px-4 py-3 text-sm font-medium text-on-primary shadow-lg transition hover:bg-primary-hover lg:inline-flex",
+          // Sit over the document, not over the Parrot composer.
+          panelOpen ? "lg:right-[calc(var(--panel-w)+1.25rem)]" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        aria-label={panelOpen ? "Close Parrot AI" : "Open Parrot AI"}
       >
-        <Bird size={17} /> Ask Parrot
+        {panelOpen ? <X size={17} /> : <Bird size={17} />}
+        <span>Parrot AI</span>
       </button>
+
+      {!showParrot && (
+        <button
+          type="button"
+          onClick={() => {
+            scrollMemory.current = scrollerRef.current?.scrollTop ?? 0;
+            setShowParrot(true);
+          }}
+          aria-controls="parrot-panel"
+          className="fixed bottom-5 right-4 z-40 hidden items-center gap-2 rounded-full bg-primary px-4 py-3 text-sm font-medium text-on-primary shadow-lg transition hover:bg-primary-hover max-lg:inline-flex"
+        >
+          <Bird size={17} />
+          <span>Parrot AI</span>
+        </button>
+      )}
     </div>
   );
 }
