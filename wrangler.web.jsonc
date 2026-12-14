@@ -31,8 +31,11 @@
   // and return "skipped". Manual work is unaffected: the admin dashboard still
   // calls /api/admin/acquisition/tick and /api/admin/revision/generate, and the
   // scheduled handler stays in workers/web-entry.js. To run automatic
-  // revision-sheet generation again, add here:
-  //   "triggers": { "crons": ["*/15 * * * *"] }
+  // revision-sheet generation again, replace the empty list below.
+  //
+  // The empty list must stay explicit: a deployment that simply omits
+  // `triggers` leaves the schedules already registered on the Worker in place.
+  "triggers": { "crons": [] },
 
   "routes": [
     { "pattern": "oknotes.in", "custom_domain": true },
