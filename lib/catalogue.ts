@@ -105,7 +105,7 @@ export type CatalogueItem = {
   fileName: string | null;
   /** Resource detail page, when one exists. */
   openHref: string | null;
-  /** Reader with Parrot AI beside the document (raw PDF for revision sheets). */
+  /** Reader with Parrot AI beside the document. */
   previewHref: string | null;
   /** Attachment download. */
   downloadHref: string | null;
@@ -369,7 +369,7 @@ export async function listCatalogueItems(subjectId: string, subjectCode: string 
       updatedAt: String(sheet.generatedAt),
       fileName: null,
       openHref: null,
-      previewHref: `/api/revision/${sheet.id}?preview=1`,
+      previewHref: `/read/${sheet.id}`,
       downloadHref: `/api/revision/${sheet.id}`,
     });
   }
@@ -614,7 +614,7 @@ export async function listSelfMadeSheets(
         updatedAt: String(row.generatedAt),
         fileName: null,
         openHref: null,
-        previewHref: `/api/revision/${row.id}?preview=1`,
+        previewHref: `/read/${row.id}`,
         downloadHref: `/api/revision/${row.id}`,
       } satisfies CatalogueItem;
     })

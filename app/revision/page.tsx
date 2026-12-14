@@ -245,12 +245,7 @@ export default async function RevisionCentrePage({
                     </dl>
 
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <a
-                        href={`/api/revision/${sheet.id}?preview=1`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn btn-secondary btn-sm"
-                      >
+                      <a href={`/read/${sheet.id}`} className="btn btn-secondary btn-sm">
                         <Eye size={13} /> Preview
                       </a>
                       <a href={`/api/revision/${sheet.id}`} className="btn btn-primary btn-sm">

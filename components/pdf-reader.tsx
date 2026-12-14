@@ -61,6 +61,10 @@ export default function PdfReader({
   university,
   course,
   branch,
+  pdfUrl,
+  downloadUrl,
+  backHref,
+  backLabel = "Resource page",
 }: {
   fileId: string;
   resourceSlug: string;
@@ -75,7 +79,14 @@ export default function PdfReader({
   university: string | null;
   course: string | null;
   branch: string | null;
+  /** Overrides for documents that are not resource files (revision sheets). */
+  pdfUrl?: string;
+  downloadUrl?: string;
+  backHref?: string;
+  backLabel?: string;
 }) {
+  const documentUrl = pdfUrl ?? `/api/preview/${fileId}`;
+  const fileUrl = downloadUrl ?? `/api/download/${fileId}`;
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState<number | null>(pageCount);
   const [scale, setScale] = useState(1.15);
@@ -113,7 +124,7 @@ export default function PdfReader({
       try {
         const pdfjs = (await import("pdfjs-dist")) as unknown as Pdfjs;
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-        const task = pdfjs.getDocument({ url: `/api/preview/${fileId}` });
+        const task = pdfjs.getDocument({ url: documentUrl });
         const doc = await task.promise;
         if (cancelled) {
           await task.destroy().catch(() => undefined);
@@ -135,7 +146,7 @@ export default function PdfReader({
       docRef.current?.destroy().catch(() => undefined);
       docRef.current = null;
     };
-  }, [fileId]);
+  }, [documentUrl]);
 
   const renderPage = useCallback(async () => {
     const pdfjs = pdfjsRef.current;
@@ -344,11 +355,11 @@ export default function PdfReader({
     >
       <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-surface px-3 py-2">
         <Link
-          href={`/resource/${resourceSlug}`}
+          href={backHref ?? `/resource/${resourceSlug}`}
           className="inline-flex shrink-0 items-center gap-1 text-[0.72rem] text-muted transition hover:text-primary"
         >
           <ArrowLeft size={14} />
-          <span className="hidden sm:inline">Resource page</span>
+          <span className="hidden sm:inline">{backLabel}</span>
         </Link>
 
         <div className="min-w-0 flex-1">
@@ -425,7 +436,7 @@ export default function PdfReader({
             <span className="hidden sm:inline">{fullscreen ? "Exit" : "Full screen"}</span>
           </button>
           <a
-            href={`/api/download/${fileId}`}
+            href={fileUrl}
             className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-2.5 text-[0.72rem] font-medium text-on-primary transition hover:bg-primary-hover"
           >
             <Download size={13} /> Download PDF
@@ -445,7 +456,7 @@ export default function PdfReader({
               <div className="mx-auto max-w-md rounded-xl border border-line bg-surface p-5 text-center">
                 <p className="text-sm font-medium">The reader could not display this PDF.</p>
                 <p className="mt-1 text-xs text-muted">{error}</p>
-                <a href={`/api/download/${fileId}`} className="btn btn-primary btn-sm mt-3">
+                <a href={fileUrl} className="btn btn-primary btn-sm mt-3">
                   Download the PDF instead
                 </a>
               </div>
