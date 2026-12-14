@@ -6,7 +6,7 @@ import { SITE } from "@/lib/site";
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [universities, courses, subjects, resources, categoryPages, unitPages, noteSubjects, paperSubjects] = await Promise.all([
+  const [universities, courses, subjects, resources, categoryPages, unitPages, noteAndPaperSubjects] = await Promise.all([
     all<{ slug: string }>("SELECT slug FROM universities"),
     all<{ slug: string }>(
       `SELECT DISTINCT p.slug
@@ -42,24 +42,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           AND s.status = 'published' AND r.unit_no IS NOT NULL`,
     ),
     // Per-subject notes and paper landing pages, only where the subject really
-    // has something filed; an empty landing page is not worth indexing.
-    all<{ slug: string }>(
-      `SELECT DISTINCT s.slug
+    // has something filed; an empty landing page is not worth indexing. Both
+    // landing page types come from one query instead of two identical scans.
+    all<{ slug: string; group: string }>(
+      `SELECT DISTINCT s.slug, c.group_slug AS "group"
          FROM subjects s
          JOIN resources r ON r.subject_id = s.id
          JOIN categories c ON c.id = r.category_id
         WHERE r.status = 'published' AND r.is_sample = 0 AND s.is_sample = 0 AND s.status = 'published'
-          AND c.group_slug = 'notes'`,
-    ),
-    all<{ slug: string }>(
-      `SELECT DISTINCT s.slug
-         FROM subjects s
-         JOIN resources r ON r.subject_id = s.id
-         JOIN categories c ON c.id = r.category_id
-        WHERE r.status = 'published' AND r.is_sample = 0 AND s.is_sample = 0 AND s.status = 'published'
-          AND c.group_slug = 'pyq'`,
+          AND c.group_slug IN ('notes', 'pyq')`,
     ),
   ]);
+  const noteSubjects = noteAndPaperSubjects.filter((row) => row.group === "notes");
+  const paperSubjects = noteAndPaperSubjects.filter((row) => row.group === "pyq");
   const paths = [
     "/",
     "/universities",

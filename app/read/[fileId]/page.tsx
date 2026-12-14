@@ -1,21 +1,17 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { PDFDocument } from "pdf-lib";
 
 import PdfReader from "@/components/pdf-reader";
 import { getCurrentUser } from "@/lib/auth";
 import { one } from "@/lib/db";
 import { getLearner, recordViewOnce } from "@/lib/learners";
-import { readStoredFile } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 type ReaderFile = {
   fileId: string;
-  storageKey: string;
   originalName: string;
-  sizeBytes: number;
   resourceId: string;
   resourceSlug: string;
   title: string;
@@ -31,8 +27,6 @@ type ReaderFile = {
 
 type ReaderSheet = {
   sheetId: string;
-  storageKey: string;
-  sizeBytes: number | null;
   title: string;
   kind: string;
   unitNo: number | null;
@@ -53,8 +47,7 @@ const SHEET_LABEL: Record<string, string> = {
 
 async function load(fileId: string): Promise<ReaderFile | null> {
   return (await one<ReaderFile>(
-    `SELECT f.id AS fileId, f.storage_key AS storageKey, f.original_name AS originalName,
-            f.size_bytes AS sizeBytes,
+    `SELECT f.id AS fileId, f.original_name AS originalName,
             r.id AS resourceId, r.slug AS resourceSlug, r.title, r.unit_no AS unitNo,
             c.name AS categoryName, c.slug AS categorySlug,
             s.id AS subjectId, s.name AS subjectName, s.code AS subjectCode,
@@ -70,7 +63,7 @@ async function load(fileId: string): Promise<ReaderFile | null> {
 
 async function loadSheet(sheetId: string): Promise<ReaderSheet | null> {
   return (await one<ReaderSheet>(
-    `SELECT rs.id AS sheetId, rs.storage_key AS storageKey, rs.size_bytes AS sizeBytes,
+    `SELECT rs.id AS sheetId,
             rs.title, rs.kind, rs.unit_no AS unitNo,
             s.id AS subjectId, s.name AS subjectName, s.code AS subjectCode,
             s.slug AS subjectSlug, s.semester
@@ -79,20 +72,6 @@ async function loadSheet(sheetId: string): Promise<ReaderSheet | null> {
       WHERE rs.id = ? AND s.status = 'published'`,
     [sheetId],
   )) ?? null;
-}
-
-/** The page count is read from the stored PDF itself, never estimated. */
-async function countPages(storageKey: string, sizeBytes: number | null): Promise<number | null> {
-  try {
-    if (sizeBytes === null || sizeBytes <= 30 * 1024 * 1024) {
-      const bytes = await readStoredFile(storageKey);
-      const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
-      return doc.getPageCount();
-    }
-  } catch {
-    return null;
-  }
-  return null;
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ fileId: string }> }): Promise<Metadata> {
@@ -141,7 +120,6 @@ export default async function ReaderPage({ params }: { params: Promise<{ fileId:
         resourceSlug={sheet.subjectSlug}
         title={sheet.title}
         fileName={`${sheet.subjectCode ?? "oknotes"}-unit${unitNo ?? ""}-${sheet.kind}.pdf`}
-        pageCount={await countPages(sheet.storageKey, sheet.sizeBytes === null ? null : Number(sheet.sizeBytes))}
         subjectName={sheet.subjectName}
         subjectCode={sheet.subjectCode}
         semester={sheet.semester}
@@ -167,7 +145,6 @@ export default async function ReaderPage({ params }: { params: Promise<{ fileId:
       resourceSlug={file.resourceSlug}
       title={file.title}
       fileName={file.originalName}
-      pageCount={await countPages(file.storageKey, file.sizeBytes)}
       subjectName={file.subjectName}
       subjectCode={file.subjectCode}
       semester={file.semester}

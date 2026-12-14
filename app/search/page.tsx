@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
+import { after } from "next/server";
 import { Suspense } from "react";
 import { ArrowRight, Search as SearchIcon, Sparkles } from "lucide-react";
 
@@ -8,12 +10,8 @@ import Pagination from "@/components/pagination";
 import ResourceCard from "@/components/resource-card";
 import SearchBar from "@/components/search-bar";
 import SelfMadeShelf from "@/components/self-made-shelf";
-import {
-  getTrendingSearches,
-  listSubjects,
-  recordSearch,
-  searchSite,
-} from "@/lib/queries";
+import { isAutomatedClient } from "@/lib/bots";
+import { getTopSubjects, getTrendingSearches, recordSearch, searchSite } from "@/lib/queries";
 import { first, type SearchParams } from "@/lib/params";
 
 export const metadata: Metadata = {
@@ -33,15 +31,14 @@ const GROUP_LABELS: Record<string, string> = {
 
 export default async function SearchPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const q = (first(params.q) ?? "").trim();
-  const page = Number(first(params.page) ?? "1") || 1;
+  const rawQuery = (first(params.q) ?? "").trim();
+  // A query with no letter or digit cannot match anything, so it shows the
+  // search landing page instead of running a full catalogue scan.
+  const q = /[\p{L}\p{N}]/u.test(rawQuery) ? rawQuery : "";
+  const page = Math.min(Math.max(Number(first(params.page) ?? "1") || 1, 1), 40);
 
   if (!q) {
-    const trending = await getTrendingSearches(8);
-    const subjects = (await listSubjects({}))
-      .filter((s) => s.resourceCount > 0)
-      .sort((a, b) => b.resourceCount - a.resourceCount)
-      .slice(0, 8);
+    const [trending, subjects] = await Promise.all([getTrendingSearches(8), getTopSubjects(8)]);
 
     return (
       <>
@@ -123,7 +120,11 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     results.universities.length > 0 ||
     results.programmes.length > 0;
 
-  await recordSearch(q, total);
+  // Search analytics must never delay the results. It is skipped for crawlers
+  // and recorded once per query, not once per page of the same query.
+  if (page === 1 && !isAutomatedClient((await headers()).get("user-agent"))) {
+    after(() => recordSearch(q, total));
+  }
 
   const parsed = results.parsed;
   const activeChips: { label: string; remove?: string }[] = [];

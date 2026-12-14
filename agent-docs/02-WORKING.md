@@ -43,9 +43,11 @@ All file references are relative to the repository root.
 
 ### 1.3 Cloudflare web Worker
 
-`workers/web-entry.js` delegates `fetch` to OpenNext and handles `scheduled` by calling the
-autonomous tick handler. `wrangler.web.jsonc` cron is `*/15 * * * *`. The tick itself no-ops
-unless the 14-day window is active.
+`workers/web-entry.js` delegates `fetch` to OpenNext (with a five-minute edge cache for public,
+cookie-less pages and a refusal for known AI crawlers). It still handles `scheduled` by calling the
+autonomous tick handler, but `wrangler.web.jsonc` has **no** cron trigger now: the `*/15 * * * *`
+tick ran 96 times a day and no-oped unless the 14-day window was active. Manual ticks come from
+`/admin/acquisition`.
 
 ### 1.4 Cloudflare acquisition Worker
 

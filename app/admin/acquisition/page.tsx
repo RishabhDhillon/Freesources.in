@@ -264,7 +264,7 @@ export default async function AcquisitionDashboard({
               </div>
               <div>
                 <dt className="inline font-semibold">Cron schedule: </dt>
-                <dd className="inline text-muted">every 15 minutes on this Worker</dd>
+                <dd className="inline text-muted">none — run the tick from this page</dd>
               </div>
               <div>
                 <dt className="inline font-semibold">Last tick: </dt>
@@ -275,7 +275,7 @@ export default async function AcquisitionDashboard({
               </div>
             </dl>
             <p className="mt-2 text-[0.66rem] leading-relaxed text-muted">
-              The scheduled tick generates self-made revision material and records every action. Externally collected
+              The manual tick generates self-made revision material and records every action. Externally collected
               documents still pass the review gate before publication; the tick never publishes an unvalidated file.
             </p>
           </section>

@@ -22,7 +22,9 @@ export function parseResourceFilters(params: SearchParams, overrides: Partial<Re
     session: first(params.session),
     format: first(params.format),
     sort: first(params.sort) ?? "recent",
-    page: Number.isFinite(page) && page > 0 ? page : 1,
+    // A very deep OFFSET is the expensive part of a listing query, so the page
+    // number is bounded rather than trusted from the URL.
+    page: Number.isFinite(page) && page > 0 ? Math.min(Math.trunc(page), 100) : 1,
     pageSize: 12,
     ...overrides,
   };

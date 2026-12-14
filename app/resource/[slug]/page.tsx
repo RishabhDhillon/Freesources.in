@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { after } from "next/server";
 import {
   AlertTriangle,
   Download,
@@ -15,6 +17,7 @@ import AskParrotButton from "@/components/ask-parrot-button";
 import BookmarkButton from "@/components/bookmark-button";
 import ResourceCard from "@/components/resource-card";
 import { getCurrentUser } from "@/lib/auth";
+import { isAutomatedClient } from "@/lib/bots";
 import { recordViewOnce } from "@/lib/learners";
 import { formatBytes, formatDate } from "@/lib/format";
 import { getResourceBySlug, getResourceSlugAlias, recordResourceView } from "@/lib/queries";
@@ -51,11 +54,23 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
 
   const { resource, files, related, academicYear } = data;
   const primary = files[0];
-  await recordResourceView(resource.id);
-  // Keeps the student's own "recently viewed" list; anonymous readers are not
-  // tracked at all, because there is nobody to attribute it to.
+  // Signed-in state only changes a button label, and the request cache means
+  // this query runs once for the whole render.
   const learner = await getCurrentUser();
-  if (learner) await recordViewOnce(learner.id, resource.id, resource.subjectId ?? null);
+  // Analytics never delay the page. Both writes run after the response is sent,
+  // and crawler visits are not counted (they are most of the traffic).
+  // The session is read here, not inside the callback: cookies and headers are
+  // not safe to read after the response has started, so the callback does only
+  // database writes with values already known.
+  const visitorIsAutomated = isAutomatedClient((await headers()).get("user-agent"));
+  if (!visitorIsAutomated) {
+    after(async () => {
+      await recordResourceView(resource.id);
+      // Keeps the student's own "recently viewed" list; anonymous readers are
+      // not tracked at all, because there is nobody to attribute it to.
+      if (learner) await recordViewOnce(learner.id, resource.id, resource.subjectId ?? null);
+    });
+  }
 
   const jsonLd = {
     "@context": "https://schema.org",

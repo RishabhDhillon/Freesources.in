@@ -1,3 +1,5 @@
+import { cache } from "react";
+
 import { all, one } from "./db";
 
 /**
@@ -385,8 +387,16 @@ function groupSections(items: CatalogueItem[]) {
   })).filter((entry) => entry.items.length > 0);
 }
 
-/** Everything a subject page (and the public catalogue API) needs. */
-export async function getSubjectCatalogue(slug: string): Promise<SubjectCatalogue | null> {
+/**
+ * Everything a subject page (and the public catalogue API) needs.
+ *
+ * Memoised per request: `generateMetadata`, the page body, the category page
+ * and the unit pages all ask for the same subject, and each used to reload the
+ * whole catalogue.
+ */
+export const getSubjectCatalogue = cache(async function getSubjectCatalogue(
+  slug: string,
+): Promise<SubjectCatalogue | null> {
   const subject = await findSubjectBySlug(slug);
   if (!subject) return null;
 
@@ -435,10 +445,10 @@ export async function getSubjectCatalogue(slug: string): Promise<SubjectCatalogu
     sections: groupSections(withTitles),
     subjectLevel: withTitles.filter((item) => !item.unitNo),
   };
-}
+});
 
 /** All items for one unit, plus subject-wide files that apply to every unit. */
-export async function getUnitCatalogue(slug: string, unitNo: number) {
+export const getUnitCatalogue = cache(async function getUnitCatalogue(slug: string, unitNo: number) {
   const catalogue = await getSubjectCatalogue(slug);
   if (!catalogue) return null;
   const unit = catalogue.units.find((entry) => entry.unitNo === unitNo) ?? null;
@@ -453,7 +463,7 @@ export async function getUnitCatalogue(slug: string, unitNo: number) {
     subjectLevel: catalogue.subjectLevel,
     sections: groupSections([...unitItems, ...catalogue.subjectLevel]),
   };
-}
+});
 
 /**
  * Category summaries for the subject dashboard: all ten student-facing
@@ -478,7 +488,10 @@ export function summarizeCategories(catalogue: SubjectCatalogue): CatalogueCateg
 }
 
 /** Category page: one subject's section, with units for that section only. */
-export async function getCategoryCatalogue(slug: string, section: CatalogueSection) {
+export const getCategoryCatalogue = cache(async function getCategoryCatalogue(
+  slug: string,
+  section: CatalogueSection,
+) {
   const catalogue = await getSubjectCatalogue(slug);
   if (!catalogue) return null;
 
@@ -514,10 +527,14 @@ export async function getCategoryCatalogue(slug: string, section: CatalogueSecti
     subjectLevel: items.filter((item) => item.unitNo === null),
     categories: summarizeCategories(catalogue),
   };
-}
+});
 
 /** Unit page inside a category: only this category's files for this unit. */
-export async function getCategoryUnitCatalogue(slug: string, section: CatalogueSection, unitNo: number) {
+export const getCategoryUnitCatalogue = cache(async function getCategoryUnitCatalogue(
+  slug: string,
+  section: CatalogueSection,
+  unitNo: number,
+) {
   const category = await getCategoryCatalogue(slug, section);
   if (!category) return null;
 
@@ -536,7 +553,7 @@ export async function getCategoryUnitCatalogue(slug: string, section: CatalogueS
     unitItems,
     subjectLevel: category.subjectLevel,
   };
-}
+});
 
 /**
  * OKNotes self-made sheets across every subject.
