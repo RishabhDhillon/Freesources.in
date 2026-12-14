@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Download, ExternalLink, FileText, Sigma } from "lucide-react";
 
-import { formatBytes, formatDate } from "@/lib/format";
 import type { CatalogueItem } from "@/lib/catalogue";
 
 export function verificationLabel(value: string): string {
@@ -29,12 +28,11 @@ export default function CatalogueItemCard({
   variant?: "grid" | "row";
 }) {
   const Icon = item.section === "formula-sheets" ? Sigma : FileText;
-  const unitText = item.unitNo ? `Unit ${item.unitNo}${item.unitTitle ? ` — ${item.unitTitle}` : ""}` : "Whole subject";
 
   const actions = (
     <div className="flex flex-wrap gap-1.5">
       {item.previewHref && (
-        <a href={item.previewHref} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+        <a href={item.previewHref} className="btn btn-secondary btn-sm">
           <ExternalLink size={12} /> Preview
         </a>
       )}
@@ -65,22 +63,6 @@ export default function CatalogueItemCard({
               <span className="badge-sample !bg-mint !text-primary">OKNotes Self-Made</span>
             )}
           </div>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.68rem] text-muted">
-            <span>
-              {item.subjectName}
-              {item.subjectCode ? ` (${item.subjectCode})` : ""}
-            </span>
-            <span>·</span>
-            <span>{unitText}</span>
-            <span>·</span>
-            <span>{item.originLabel}</span>
-            <span>·</span>
-            <span>{verificationLabel(item.verification)}</span>
-            <span>·</span>
-            <span>{item.sizeBytes ? formatBytes(item.sizeBytes) : "Size unknown"}</span>
-            <span>·</span>
-            <span>Updated {formatDate(item.updatedAt)}</span>
-          </p>
         </div>
         <div className="shrink-0">{actions}</div>
       </li>
@@ -98,32 +80,6 @@ export default function CatalogueItemCard({
           <h3 className="mt-0.5 text-sm font-medium leading-snug">{item.title}</h3>
         </div>
       </div>
-
-      <dl className="mt-3 space-y-1 text-[0.68rem] text-muted">
-        <div>
-          <dt className="inline font-semibold text-ink">Subject: </dt>
-          <dd className="inline">
-            {item.subjectName}
-            {item.subjectCode ? ` (${item.subjectCode})` : ""}
-          </dd>
-        </div>
-        <div>
-          <dt className="inline font-semibold text-ink">Unit: </dt>
-          <dd className="inline">{unitText}</dd>
-        </div>
-        <div>
-          <dt className="inline font-semibold text-ink">Source: </dt>
-          <dd className="inline">{item.originLabel}</dd>
-        </div>
-        <div>
-          <dt className="inline font-semibold text-ink">Verification: </dt>
-          <dd className="inline">{verificationLabel(item.verification)}</dd>
-        </div>
-        <div className="flex flex-wrap gap-x-3">
-          <span>{item.sizeBytes ? formatBytes(item.sizeBytes) : "Size unknown"}</span>
-          <span>· Updated {formatDate(item.updatedAt)}</span>
-        </div>
-      </dl>
 
       <div className="mt-3">{actions}</div>
     </article>

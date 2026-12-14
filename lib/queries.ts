@@ -388,6 +388,34 @@ export async function listUniversities(filters: { q?: string; state?: string; ty
   }));
 }
 
+export type UniversitySubjectLink = {
+  slug: string;
+  name: string;
+  semester: number;
+  resourceCount: number;
+};
+
+/** Subjects of one university, most-used first. Used on the university card. */
+export async function getUniversityTopSubjects(
+  universitySlug: string,
+  limit = 4,
+): Promise<UniversitySubjectLink[]> {
+  return (await all<UniversitySubjectLink>(
+    `SELECT s.slug, s.name, s.semester,
+            (SELECT COUNT(*) FROM resources r WHERE r.subject_id = s.id AND r.status='published') AS resourceCount
+       FROM subjects s
+       JOIN universities u ON u.id = s.university_id
+      WHERE u.slug = ? AND u.status = 'published' AND s.status = 'published'
+      ORDER BY resourceCount DESC, s.semester, s.name
+      LIMIT ?`,
+    [universitySlug, limit],
+  )).map((s) => ({
+    ...s,
+    semester: Number(s.semester),
+    resourceCount: Number(s.resourceCount),
+  }));
+}
+
 export async function getUniversityStates(): Promise<{ state: string; count: number }[]> {
   return await all<{ state: string; count: number }>(
     `SELECT state, COUNT(*) AS count FROM universities WHERE status='published' GROUP BY state ORDER BY state`,

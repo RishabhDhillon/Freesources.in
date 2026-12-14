@@ -108,30 +108,6 @@ export default async function RevisionCentrePage({
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-      <nav className="flex flex-wrap items-center gap-1 text-[0.7rem] text-muted" aria-label="Breadcrumb">
-        <Link href="/" className="hover:text-primary">OKNotes</Link>
-        <span>/</span>
-        <span>AKTU</span>
-        <span>/</span>
-        <span>B.Tech</span>
-        <span>/</span>
-        <span>CSE</span>
-        <span>/</span>
-        <span>Semester 3</span>
-        {selected && (
-          <>
-            <span>/</span>
-            <span className="text-ink">{selected.name}</span>
-          </>
-        )}
-        {activeUnit && (
-          <>
-            <span>/</span>
-            <span className="text-ink">Unit {activeUnit.unit_no}</span>
-          </>
-        )}
-      </nav>
-
       <div className="mt-4 flex items-start gap-2">
         <Zap size={22} className="mt-0.5 shrink-0 text-primary" />
         <div>

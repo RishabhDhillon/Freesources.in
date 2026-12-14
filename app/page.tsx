@@ -3,7 +3,7 @@ import { BookOpen, FileText, GraduationCap, Layers, Search } from "lucide-react"
 
 import SearchBar from "@/components/search-bar";
 import UniversityCard from "@/components/university-card";
-import { getHomeData, getSiteSetting } from "@/lib/queries";
+import { getHomeData, getSiteSetting, getUniversityTopSubjects } from "@/lib/queries";
 import { SITE } from "@/lib/site";
 
 export const metadata = {
@@ -21,6 +21,19 @@ const QUICK_LINKS = [
   { label: "Everything", href: "/resources", icon: Search },
 ];
 
+// The home page is the shop window: AKTU first, IGNOU second, then the rest.
+const UNIVERSITY_ORDER = ["aktu", "ignou", "dtu", "ccsu"];
+
+function orderUniversities<T extends { slug: string }>(universities: T[]): T[] {
+  const rank = (slug: string) => {
+    const index = UNIVERSITY_ORDER.indexOf(slug);
+    return index === -1 ? UNIVERSITY_ORDER.length : index;
+  };
+  // Array.prototype.sort is stable, so unlisted universities keep the
+  // featured-then-name order that the query returns.
+  return [...universities].sort((a, b) => rank(a.slug) - rank(b.slug));
+}
+
 export default async function HomePage() {
   const data = await getHomeData();
   const headline = await getSiteSetting("home_headline", SITE.domain);
@@ -28,6 +41,8 @@ export default async function HomePage() {
     "home_subhead",
     "PYQs, Notes, syllabus, etc.",
   );
+  const universities = orderUniversities(data.featured);
+  const ignouSubjects = await getUniversityTopSubjects("ignou", 5);
 
   return (
     <>
@@ -66,8 +81,12 @@ export default async function HomePage() {
           </Link>
         </div>
         <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {data.featured.slice(0, 4).map((university) => (
-            <UniversityCard key={university.slug} university={university} />
+          {universities.map((university) => (
+            <UniversityCard
+              key={university.slug}
+              university={university}
+              subjects={university.slug === "ignou" ? ignouSubjects : undefined}
+            />
           ))}
         </div>
       </section>

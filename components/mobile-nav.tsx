@@ -19,6 +19,7 @@ const LINKS = [
   { href: "/syllabus", label: "Syllabus" },
   { href: "/learners", label: "Our Learners" },
   { href: "/community", label: "Community" },
+  { href: "/about", label: "About us" },
   { href: "/request", label: "Request a resource" },
   { href: "/support", label: "Report / support" },
 ];

@@ -69,26 +69,6 @@ export default async function CategoryUnitPage({
     <>
       <div className="border-b border-line bg-surface/60">
         <div className="mx-auto max-w-5xl px-4 py-7 sm:px-6 lg:px-8">
-          <nav className="flex flex-wrap items-center gap-1.5 text-xs text-muted" aria-label="Breadcrumb">
-            <Link href="/" className="hover:text-primary">Home</Link>
-            <span>/</span>
-            <Link href={`/universities/${subject.universitySlug}`} className="hover:text-primary">
-              {subject.universityShort}
-            </Link>
-            <span>/</span>
-            <span>Semester {subject.semester}</span>
-            <span>/</span>
-            <Link href={`/subjects/${subject.slug}`} className="hover:text-primary">
-              {subject.name}
-            </Link>
-            <span>/</span>
-            <Link href={`/subjects/${subject.slug}/${category}`} className="hover:text-primary">
-              {label}
-            </Link>
-            <span>/</span>
-            <span className="text-ink">{showingAll ? "All units" : `Unit ${parsed}`}</span>
-          </nav>
-
           <h1 className="mt-3 text-[1.7rem] leading-tight sm:text-[2.05rem]">{heading}</h1>
           <p className="mt-1 text-sm text-muted">
             {subject.name}

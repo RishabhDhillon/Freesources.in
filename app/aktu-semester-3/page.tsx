@@ -72,18 +72,6 @@ export default async function AktuSemesterThreePage() {
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <div className="mx-auto max-w-5xl px-4 py-12">
-        <nav className="flex flex-wrap items-center gap-1.5 text-xs text-muted" aria-label="Breadcrumb">
-          <Link href="/" className="hover:text-primary">
-            Home
-          </Link>
-          <span>/</span>
-          <Link href="/universities/aktu" className="hover:text-primary">
-            AKTU
-          </Link>
-          <span>/</span>
-          <span className="text-ink">Semester 3</span>
-        </nav>
-
         <h1 className="mt-4 text-3xl font-semibold sm:text-4xl">AKTU B.Tech semester 3 notes and previous year papers</h1>
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
           Everything OKNotes holds for the AKTU third semester, organised by subject. Each subject page separates actual

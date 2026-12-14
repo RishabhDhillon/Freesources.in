@@ -24,6 +24,9 @@ function payload(profile: LearnerProfile | null, googleLinked = false) {
     branch: profile?.branch ?? null,
     semester: profile?.semester ?? null,
     joined: profile?.createdAt ?? null,
+    universitySlug: profile?.universitySlug ?? null,
+    universityName: profile?.universityName ?? null,
+    universityShort: profile?.universityShort ?? null,
     googleLinked,
   };
 }
@@ -40,6 +43,9 @@ export async function GET() {
     semester: null,
     language: "en",
     createdAt: "",
+    universitySlug: null,
+    universityName: null,
+    universityShort: null,
   };
   const linked = await one<{ google_sub: string | null }>("SELECT google_sub FROM users WHERE id = ?", [user.id]);
   return NextResponse.json(payload(profile, Boolean(linked?.google_sub)), {
@@ -95,6 +101,7 @@ export async function PATCH(request: Request) {
     course?: unknown;
     branch?: unknown;
     semester?: unknown;
+    universitySlug?: unknown;
     clearHistory?: unknown;
   };
   try {
@@ -119,6 +126,13 @@ export async function PATCH(request: Request) {
           : Number.isFinite(semester)
             ? clampSemester(semester)
             : null,
+      // Empty means "no university chosen yet", which is a valid state.
+      universitySlug:
+        body.universitySlug === undefined
+          ? undefined
+          : body.universitySlug === null || String(body.universitySlug).trim() === ""
+            ? null
+            : String(body.universitySlug).trim(),
     });
   } catch (error) {
     return fail(error instanceof Error ? error.message : "Could not save that change.", 400);

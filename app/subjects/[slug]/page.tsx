@@ -44,26 +44,6 @@ export default async function SubjectPage({ params }: { params: Promise<{ slug: 
     <>
       <div className="border-b border-line bg-surface/60">
         <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-          <nav className="flex flex-wrap items-center gap-1.5 text-xs text-muted" aria-label="Breadcrumb">
-            <Link href="/" className="hover:text-primary">Home</Link>
-            <span>/</span>
-            <Link href={`/universities/${subject.universitySlug}`} className="hover:text-primary">
-              {subject.universityShort}
-            </Link>
-            <span>/</span>
-            <span>{subject.programmeShort}</span>
-            {subject.branchName && (
-              <>
-                <span>/</span>
-                <span>{subject.branchName}</span>
-              </>
-            )}
-            <span>/</span>
-            <span>Semester {subject.semester}</span>
-            <span>/</span>
-            <span className="text-ink">{subject.name}</span>
-          </nav>
-
           <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <div className="flex flex-wrap items-center gap-2">

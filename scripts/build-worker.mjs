@@ -10,6 +10,10 @@
  * The Worker never uses it: `lib/db.ts` selects the D1 driver on Workers, so
  * the Node SQLite driver is never imported there.
  *
+ * `playwright` is traced for the same reason: a test-only optional dependency
+ * whose native directory Windows cannot symlink either. The site never imports
+ * it, and headless discovery already tolerates its absence.
+ *
  *   node scripts/build-worker.mjs
  */
 import { execFileSync } from "node:child_process";
@@ -19,21 +23,24 @@ import path from "node:path";
 const root = process.cwd();
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 
+/** Packages Next traces but the Worker cannot or does not need to load. */
+const STRIPPED_PACKAGES = ["better-sqlite3", "playwright"];
+
 function run(args) {
   console.log(`\n$ npx ${args.join(" ")}`);
   execFileSync(npx, args, { cwd: root, stdio: "inherit", shell: process.platform === "win32" });
 }
 
-/** Removes the directories Next traced for better-sqlite3, including the hashed copies. */
-function stripNativeSqlite() {
+/** Removes the directories Next traced for those packages, including hashed copies. */
+function stripUntracedPackages() {
   const standalone = path.join(root, ".next", "standalone", "node_modules");
   if (!fs.existsSync(standalone)) return;
 
   for (const entry of fs.readdirSync(standalone)) {
-    if (!entry.startsWith("better-sqlite3")) continue;
+    if (!STRIPPED_PACKAGES.some((name) => entry.startsWith(name))) continue;
     const target = path.join(standalone, entry);
     fs.rmSync(target, { recursive: true, force: true });
-    console.log(`removed ${path.relative(root, target)} (native addon, not deployable to Workers)`);
+    console.log(`removed ${path.relative(root, target)} (not deployable to Workers)`);
   }
 }
 
@@ -57,7 +64,9 @@ function stripTraceEntries() {
         continue;
       }
       if (!Array.isArray(manifest.files)) continue;
-      const kept = manifest.files.filter((file) => !String(file).includes("better-sqlite3"));
+      const kept = manifest.files.filter(
+        (file) => !STRIPPED_PACKAGES.some((name) => String(file).includes(name)),
+      );
       if (kept.length === manifest.files.length) continue;
       manifest.files = kept;
       fs.writeFileSync(full, JSON.stringify(manifest));
@@ -65,7 +74,7 @@ function stripTraceEntries() {
     }
   };
   visit(root0);
-  if (edited > 0) console.log(`stripped better-sqlite3 from ${edited} trace manifest(s)`);
+  if (edited > 0) console.log(`stripped ${STRIPPED_PACKAGES.join(", ")} from ${edited} trace manifest(s)`);
 }
 
 /**
@@ -87,7 +96,7 @@ function copyPdfWorker() {
 
 copyPdfWorker();
 run(["next", "build"]);
-stripNativeSqlite();
+stripUntracedPackages();
 stripTraceEntries();
 run(["opennextjs-cloudflare", "build", "--skipNextBuild"]);
 console.log("\nWorker bundle ready in .open-next/");

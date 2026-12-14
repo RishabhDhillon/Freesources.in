@@ -77,7 +77,13 @@ export async function GET(request: Request) {
     const destination = result.needsName
       ? `/learner?welcome=1${saved.next ? `&next=${encodeURIComponent(saved.next)}` : ""}`
       : saved.next || "/my-learning?welcome=1";
-    return NextResponse.redirect(new URL(destination, origin), check);
+    // A profile without a university gets the one-time picker first; the picker
+    // carries the original destination, and skipping still lands there.
+    const afterLogin =
+      !result.needsName && !result.profile.universitySlug
+        ? `/welcome/university?next=${encodeURIComponent(destination)}`
+        : destination;
+    return NextResponse.redirect(new URL(afterLogin, origin), check);
   } catch (error) {
     console.warn("[auth] google sign-in failed:", error instanceof Error ? error.message : error);
     return back("error=google-failed");

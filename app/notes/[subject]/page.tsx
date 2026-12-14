@@ -107,19 +107,6 @@ export default async function SubjectNotesPage({ params }: { params: Promise<{ s
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <div className="border-b border-line bg-surface/60">
         <div className="mx-auto max-w-5xl px-4 py-9 sm:px-6">
-          <nav className="flex flex-wrap items-center gap-1.5 text-xs text-muted" aria-label="Breadcrumb">
-            <Link href="/" className="hover:text-primary">
-              Home
-            </Link>
-            <span>/</span>
-            <Link href="/notes" className="hover:text-primary">
-              Notes
-            </Link>
-            <span>/</span>
-            <Link href={`/subjects/${subject.slug}`} className="hover:text-primary">
-              {subject.name}
-            </Link>
-          </nav>
           <p className="eyebrow mt-5">Notes by unit</p>
           <h1 className="mt-2 text-[2rem] leading-tight sm:text-[2.5rem]">
             {subject.name}

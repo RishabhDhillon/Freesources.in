@@ -144,7 +144,7 @@ export default function LearnerGate() {
               onChange={(event) => setPublicListing(event.target.checked)}
               className="mt-0.5"
             />
-            <span>Show my name in the OKNotes Learners community. You can change this later.</span>
+            <span>Show my name in the OKNotes Learners community.</span>
           </label>
 
           <p className="text-[0.68rem] leading-relaxed text-muted">
