@@ -24,11 +24,15 @@
   "workers_dev": true,
   "preview_urls": true,
 
-  // Autonomous tick every 15 minutes. The tick itself refuses to do anything
-  // unless the 14-day window is active and unexpired.
-  "triggers": {
-    "crons": ["*/15 * * * *"]
-  },
+  // No scheduled trigger.
+  //
+  // The old `*/15 * * * *` tick ran 96 times a day and, with autonomous
+  // publishing disabled (migration 0014), did nothing except read two settings
+  // and return "skipped". Manual work is unaffected: the admin dashboard still
+  // calls /api/admin/acquisition/tick and /api/admin/revision/generate, and the
+  // scheduled handler stays in workers/web-entry.js. To run automatic
+  // revision-sheet generation again, add here:
+  //   "triggers": { "crons": ["*/15 * * * *"] }
 
   "routes": [
     { "pattern": "oknotes.in", "custom_domain": true },

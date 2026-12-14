@@ -20,9 +20,12 @@ export default async function ResourceBrowser({
   searchParams: SearchParams;
   basePath: string;
 }) {
-  const results = await listResources(filters);
-  const facets = await resourceFacets({ ...filters, page: undefined });
-  const options = await getFilterOptions();
+  const [results, facets, options] = await Promise.all([
+    listResources(filters),
+    resourceFacets({ ...filters, page: undefined }),
+    getFilterOptions(),
+  ]);
+  const total = results.total;
   const sampleCount = results.items.filter((item) => item.isSample).length;
   const activeGroup = filters.group ?? "all";
 
@@ -47,7 +50,7 @@ export default async function ResourceBrowser({
           }`}
         >
           All files
-          <span className="opacity-70">{facets.total}</span>
+          <span className="opacity-70">{total}</span>
         </Link>
         {CATEGORY_GROUPS.map((group) => {
           const count = facets.byGroup.find((g) => g.slug === group.slug)?.count ?? 0;
@@ -77,8 +80,8 @@ export default async function ResourceBrowser({
         <div className="min-w-0 flex-1">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted">
-              <strong className="font-semibold text-ink">{facets.total}</strong>{" "}
-              {facets.total === 1 ? "file" : "files"}
+              <strong className="font-semibold text-ink">{total}</strong>{" "}
+              {total === 1 ? "file" : "files"}
               {filters.q ? (
                 <>
                   {" "}

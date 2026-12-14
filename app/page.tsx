@@ -3,7 +3,7 @@ import { BookOpen, FileText, GraduationCap, Layers, Search } from "lucide-react"
 
 import SearchBar from "@/components/search-bar";
 import UniversityCard from "@/components/university-card";
-import { getHomeData, getSiteSetting, getUniversityTopSubjects } from "@/lib/queries";
+import { getHomePage } from "@/lib/queries";
 import { SITE } from "@/lib/site";
 
 export const metadata = {
@@ -35,14 +35,11 @@ function orderUniversities<T extends { slug: string }>(universities: T[]): T[] {
 }
 
 export default async function HomePage() {
-  const data = await getHomeData();
-  const headline = await getSiteSetting("home_headline", SITE.domain);
-  const subhead = await getSiteSetting(
-    "home_subhead",
-    "PYQs, Notes, syllabus, etc.",
-  );
+  const data = await getHomePage();
+  const headline = data.settings.home_headline ?? SITE.domain;
+  const subhead = data.settings.home_subhead ?? "PYQs, Notes, syllabus, etc.";
   const universities = orderUniversities(data.featured);
-  const ignouSubjects = await getUniversityTopSubjects("ignou", 5);
+  const ignouSubjects = data.ignouSubjects;
 
   return (
     <>

@@ -52,7 +52,6 @@ export default function PdfReader({
   resourceSlug,
   title,
   fileName,
-  pageCount,
   subjectName,
   subjectCode,
   semester,
@@ -70,7 +69,6 @@ export default function PdfReader({
   resourceSlug: string;
   title: string;
   fileName: string;
-  pageCount: number | null;
   subjectName: string;
   subjectCode: string | null;
   semester: number;
@@ -88,7 +86,9 @@ export default function PdfReader({
   const documentUrl = pdfUrl ?? `/api/preview/${fileId}`;
   const fileUrl = downloadUrl ?? `/api/download/${fileId}`;
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState<number | null>(pageCount);
+  // Filled from the PDF the reader already loads, so the server does not have
+  // to open the file just to count its pages.
+  const [total, setTotal] = useState<number | null>(null);
   const [scale, setScale] = useState(1.15);
   const [displayScale, setDisplayScale] = useState(1.15);
   const [fit, setFit] = useState<"width" | "none">("width");

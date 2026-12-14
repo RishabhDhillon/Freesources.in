@@ -117,8 +117,11 @@ npx opennextjs-cloudflare build
 npm run cf:deploy:web         # opennextjs-cloudflare deploy --config wrangler.web.jsonc
 ```
 
-`workers/web-entry.js` wraps the OpenNext fetch handler and adds `scheduled` for the 15-minute
-cron. It calls `/api/admin/acquisition/tick` in-process with `x-acquisition-tick`.
+`workers/web-entry.js` wraps the OpenNext fetch handler with three things: a five-minute edge
+cache for public pages (`caches.default`, no extra service), a refusal for known AI crawlers, and
+a `scheduled` handler that `wrangler.web.jsonc` no longer schedules. If automatic generation is
+turned on again, add `"triggers": { "crons": ["*/15 * * * *"] }` back; the handler then calls
+`/api/admin/acquisition/tick` in-process with `x-acquisition-tick`.
 
 ### 3.2 Bindings (`wrangler.web.jsonc`)
 
@@ -128,7 +131,8 @@ cron. It calls `/api/admin/acquisition/tick` in-process with `x-acquisition-tick
 - `ASSETS` — `.open-next/assets`.
 - vars: `MAX_UPLOAD_MB=20`, `NEXT_PUBLIC_SITE_URL=https://oknotes.in`.
 - routes: `oknotes.in` (custom domain), `www.oknotes.in/*`, `freesources.pghunter.in`.
-- cron: `*/15 * * * *`.
+- cron: **none.** The `*/15 * * * *` trigger was removed. Manual generation still works through
+  `/api/admin/acquisition/tick` and `/api/admin/revision/generate`; see §8.
 
 ### 3.3 Why the build wrapper exists
 
@@ -333,7 +337,7 @@ npm run cf:dev                # acquisition worker, port 8787
 
 | Target | Cron | Effect |
 | --- | --- | --- |
-| Web Worker | `*/15 * * * *` | POST internal tick; no-op unless autonomous window active |
+| Web Worker | none | The `*/15 * * * *` trigger was removed: with autonomous publishing disabled it ran 96 times a day to read two settings and return "skipped". Run the tick from `/admin/acquisition`, which posts to `/api/admin/acquisition/tick`. |
 | Acquisition Worker | `0 2 * * *` | queue daily discovery |
 | Acquisition Worker | `0 3 * * 1` | weekly source recheck |
 | Node worker | loop + settings | daily/weekly scheduler when `scheduler_enabled=1` |

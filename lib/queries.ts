@@ -1,3 +1,5 @@
+import { cache } from "react";
+
 import { all, one, run } from "./db";
 import { academicYearLabel } from "./format";
 
@@ -196,7 +198,44 @@ function buildWhere(filters: ResourceFilters) {
     params.push(like, like, like, like, like, like, like, like, like, like, like, like);
   }
 
-  return { clause: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params };
+  // Only the tables a filter really mentions are joined by the COUNT query.
+  // The list query needs every join for its output columns; the count does not.
+  const needs = {
+    university: Boolean(filters.university),
+    college: Boolean(filters.college),
+    programme: Boolean(filters.programme),
+    branch: Boolean(filters.branch),
+    category: Boolean(filters.category || (filters.group && filters.group !== "all")),
+    files: filters.format === "pdf",
+  };
+  if (terms.length > 0) {
+    needs.university = true;
+    needs.college = true;
+    needs.programme = true;
+    needs.branch = true;
+    needs.category = true;
+  }
+
+  return { clause: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params, needs };
+}
+
+/**
+ * Minimal FROM for a COUNT or facet query over the same filters. Subjects is
+ * always joined (the sample guard needs it); every other join appears only when
+ * a filter really uses that table.
+ */
+function fromFor(
+  needs: ReturnType<typeof buildWhere>["needs"],
+  extra: { universities?: boolean; categories?: boolean } = {},
+): string {
+  const joins = ["JOIN subjects s ON s.id = r.subject_id"];
+  if (needs.university || extra.universities) joins.push("JOIN universities u ON u.id = r.university_id");
+  if (needs.programme) joins.push("JOIN programmes p ON p.id = r.programme_id");
+  if (needs.branch) joins.push("LEFT JOIN branches b ON b.id = r.branch_id");
+  if (needs.college) joins.push("LEFT JOIN colleges col ON col.id = r.college_id");
+  if (needs.category || extra.categories) joins.push("JOIN categories c ON c.id = r.category_id");
+  if (needs.files) joins.push("LEFT JOIN resource_files f ON f.resource_id = r.id AND f.is_primary = 1");
+  return `FROM resources r ${joins.join(" ")}`;
 }
 
 function orderBy(sort?: string): string {
@@ -222,27 +261,20 @@ export async function listResources(filters: ResourceFilters): Promise<{
   pages: number;
 }> {
   const pageSize = Math.min(Math.max(filters.pageSize ?? 12, 1), 48);
-  const page = Math.max(filters.page ?? 1, 1);
-  const { clause, params } = buildWhere(filters);
+  // Deep pages are never worth a full scan: 100 pages of 48 is far more than
+  // the catalogue holds, and a huge OFFSET is the expensive part.
+  const page = Math.min(Math.max(filters.page ?? 1, 1), 100);
+  const { clause, params, needs } = buildWhere(filters);
 
-  const totalRow = await one<{ count: number }>(
-    `SELECT COUNT(*) AS count FROM resources r
-       JOIN subjects s ON s.id = r.subject_id
-       JOIN universities u ON u.id = r.university_id
-       JOIN programmes p ON p.id = r.programme_id
-       LEFT JOIN branches b ON b.id = r.branch_id
-       LEFT JOIN colleges col ON col.id = r.college_id
-       JOIN categories c ON c.id = r.category_id
-       LEFT JOIN resource_files f ON f.resource_id = r.id AND f.is_primary = 1
-       ${clause}`,
-    params,
-  );
+  const [totalRow, rows] = await Promise.all([
+    one<{ count: number }>(`SELECT COUNT(*) AS count ${fromFor(needs)} ${clause}`, params),
+    all(`${RESOURCE_SELECT} ${clause} ${orderBy(filters.sort)} LIMIT ? OFFSET ?`, [
+      ...params,
+      pageSize,
+      (page - 1) * pageSize,
+    ]),
+  ]);
   const total = Number(totalRow?.count ?? 0);
-
-  const rows = await all(
-    `${RESOURCE_SELECT} ${clause} ${orderBy(filters.sort)} LIMIT ? OFFSET ?`,
-    [...params, pageSize, (page - 1) * pageSize],
-  );
 
   return {
     items: rows.map(mapResource),
@@ -254,35 +286,35 @@ export async function listResources(filters: ResourceFilters): Promise<{
 }
 
 export async function resourceFacets(filters: ResourceFilters) {
-  const { clause, params } = buildWhere(filters);
-  const from = `FROM resources r
-      JOIN subjects s ON s.id = r.subject_id
-      JOIN universities u ON u.id = r.university_id
-      JOIN programmes p ON p.id = r.programme_id
-      LEFT JOIN branches b ON b.id = r.branch_id
-      LEFT JOIN colleges col ON col.id = r.college_id
-      JOIN categories c ON c.id = r.category_id
-      LEFT JOIN resource_files f ON f.resource_id = r.id AND f.is_primary = 1
-      ${clause}`;
+  const { clause, params, needs } = buildWhere(filters);
+  const from = `${fromFor(needs, { universities: true, categories: true })} ${clause}`;
 
-  return {
-    byGroup: (await all<{ slug: string; count: number }>(
+  const [byGroup, byCategory, byUniversity, bySemester] = await Promise.all([
+    all<{ slug: string; count: number }>(
       `SELECT c.group_slug AS slug, COUNT(*) AS count ${from} GROUP BY c.group_slug`,
       params,
-    )).map((r) => ({ ...r, count: Number(r.count) })),
-    byCategory: (await all<{ slug: string; name: string; group: string; count: number }>(
+    ),
+    all<{ slug: string; name: string; group: string; count: number }>(
       `SELECT c.slug, c.name, c.group_slug AS "group", COUNT(*) AS count ${from} GROUP BY c.id ORDER BY c.sort_order`,
       params,
-    )).map((r) => ({ ...r, count: Number(r.count) })),
-    byUniversity: (await all<{ slug: string; name: string; count: number }>(
+    ),
+    all<{ slug: string; name: string; count: number }>(
       `SELECT u.slug, u.short_name AS name, COUNT(*) AS count ${from} GROUP BY u.id ORDER BY count DESC`,
       params,
-    )).map((r) => ({ ...r, count: Number(r.count) })),
-    bySemester: (await all<{ semester: number; count: number }>(
+    ),
+    all<{ semester: number; count: number }>(
       `SELECT r.semester, COUNT(*) AS count ${from} GROUP BY r.semester ORDER BY r.semester`,
       params,
-    )).map((r) => ({ ...r, count: Number(r.count) })),
-    total: Number((await one<{ count: number }>(`SELECT COUNT(*) AS count ${from}`, params))?.count ?? 0),
+    ),
+  ]);
+
+  // The facet counts no longer repeat the total the caller already has from
+  // `listResources`; that COUNT was a second full scan of the same rows.
+  return {
+    byGroup: byGroup.map((r) => ({ ...r, count: Number(r.count) })),
+    byCategory: byCategory.map((r) => ({ ...r, count: Number(r.count) })),
+    byUniversity: byUniversity.map((r) => ({ ...r, count: Number(r.count) })),
+    bySemester: bySemester.map((r) => ({ ...r, count: Number(r.count) })),
   };
 }
 
@@ -299,7 +331,8 @@ export async function getResourceSlugAlias(slug: string): Promise<string | null>
   return row?.slug ?? null;
 }
 
-export async function getResourceBySlug(slug: string) {
+/** Memoised per request: page metadata and the page body read it once each. */
+export const getResourceBySlug = cache(async function getResourceBySlug(slug: string) {
   const row = await one<Record<string, unknown>>(`${RESOURCE_SELECT} WHERE r.slug = ? AND r.status = 'published'`, [slug]);
   if (!row) return null;
 
@@ -331,7 +364,7 @@ export async function getResourceBySlug(slug: string) {
     related,
     academicYear: academicYearLabel(Number(row.semester)),
   };
-}
+});
 
 export async function recordResourceView(resourceId: string) {
   await run(`UPDATE resources SET view_count = view_count + 1 WHERE id = ?`, [resourceId]);
@@ -348,7 +381,10 @@ export async function getResourceFiles(resourceId: string) {
 
 /* -------------------------------------------------------------- universities */
 
-export async function listUniversities(filters: { q?: string; state?: string; type?: string } = {}) {
+export async function listUniversities(
+  filters: { q?: string; state?: string; type?: string; limit?: number } = {},
+) {
+  const limit = filters.limit ? Math.min(Math.max(Math.trunc(filters.limit), 1), 100) : null;
   const clauses = ["u.status = 'published'"];
   const params: unknown[] = [];
   if (filters.state) {
@@ -377,8 +413,8 @@ export async function listUniversities(filters: { q?: string; state?: string; ty
              )) AS programmeCount
        FROM universities u
       WHERE ${clauses.join(" AND ")}
-      ORDER BY u.featured DESC, u.name ASC`,
-    params,
+      ORDER BY u.featured DESC, u.name ASC${limit ? " LIMIT ?" : ""}`,
+    limit ? [...params, limit] : params,
   )).map((u) => ({
     ...u,
     subjectCount: Number(u.subjectCount),
@@ -578,7 +614,7 @@ export async function listProgrammes() {
   }));
 }
 
-export async function getProgramme(slug: string) {
+export const getProgramme = cache(async function getProgramme(slug: string) {
   const programme = await one<{
     id: string;
     slug: string;
@@ -647,7 +683,7 @@ export async function getProgramme(slug: string) {
   const latest = (await listResources({ programme: slug, pageSize: 6 })).items;
 
   return { programme, universities, branches, subjects, latest };
-}
+});
 
 /* ------------------------------------------------------------------ subjects */
 
@@ -768,14 +804,15 @@ export async function getSubject(slug: string) {
 /* ------------------------------------------------------------------- filter options */
 
 export async function getFilterOptions() {
-  return {
-    universities: await all<{ id: string; slug: string; name: string; shortName: string }>(
+  // Independent reads: run them together instead of one after another.
+  const [universities, programmes, branches, categories, colleges, subjects, sessions] = await Promise.all([
+    all<{ id: string; slug: string; name: string; shortName: string }>(
       `SELECT id, slug, name, short_name AS shortName FROM universities WHERE status='published' ORDER BY name`,
     ),
-    programmes: await all<{ id: string; slug: string; name: string; shortName: string }>(
+    all<{ id: string; slug: string; name: string; shortName: string }>(
       `SELECT id, slug, name, short_name AS shortName FROM programmes ORDER BY name`,
     ),
-    branches: await all<{
+    all<{
       id: string;
       slug: string;
       name: string;
@@ -787,15 +824,15 @@ export async function getFilterOptions() {
          FROM branches b JOIN universities u ON u.id=b.university_id
         WHERE b.status='published' AND u.status='published' ORDER BY b.name`,
     ),
-    categories: await all<{ id: string; slug: string; name: string; group: string }>(
+    all<{ id: string; slug: string; name: string; group: string }>(
       `SELECT id, slug, name, group_slug AS "group" FROM categories ORDER BY sort_order`,
     ),
-    colleges: await all<{ id: string; slug: string; name: string; universitySlug: string }>(
+    all<{ id: string; slug: string; name: string; universitySlug: string }>(
       `SELECT c.id, c.slug, c.name, u.slug AS universitySlug
          FROM colleges c JOIN universities u ON u.id=c.university_id
         WHERE c.status='published' AND u.status='published' ORDER BY c.name`,
     ),
-    subjects: await all<{
+    all<{
       id: string;
       slug: string;
       name: string;
@@ -813,60 +850,72 @@ export async function getFilterOptions() {
          LEFT JOIN branches b ON b.id=s.branch_id
         WHERE s.status='published' ORDER BY s.name LIMIT 500`,
     ),
-    sessions: (await all<{ session: string }>(
+    all<{ session: string }>(
       `SELECT DISTINCT session FROM resources WHERE session IS NOT NULL AND status='published' AND is_sample = 0 ORDER BY session DESC`,
-    )).map((r) => r.session),
+    ),
+  ]);
+
+  return {
+    universities,
+    programmes,
+    branches,
+    categories,
+    colleges,
+    subjects,
+    sessions: sessions.map((row) => row.session),
   };
 }
 
 /* ----------------------------------------------------------------- homepage */
 
-export async function getHomeData() {
-  const stats = await one<{ universities: number; resources: number; subjects: number; downloads: number }>(
-    `SELECT
-       (SELECT COUNT(*) FROM universities WHERE status='published') AS universities,
-       (SELECT COUNT(*) FROM resources WHERE status='published') AS resources,
-       (SELECT COUNT(*) FROM subjects WHERE status='published') AS subjects,
-       (SELECT COALESCE(SUM(download_count),0) FROM resources WHERE status='published') AS downloads`,
-  );
-
-  const featured = (await listUniversities()).slice(0, 8);
-  const latest = (await listResources({ pageSize: 8, sort: "recent" })).items;
-  const trending = (await listResources({ pageSize: 5, sort: "downloads" })).items.filter((r) => r.downloadCount > 0);
-  const popularPyqs = (await listResources({ group: "pyq", pageSize: 4, sort: "downloads" })).items;
-  const popularNotes = (await listResources({ group: "notes", pageSize: 4, sort: "downloads" })).items;
-  const recentSyllabus = (await listResources({ group: "syllabus", pageSize: 4, sort: "recent" })).items;
-  const categories = (await all<{ slug: string; name: string; group: string; count: number }>(
-    `SELECT c.slug, c.name, c.group_slug AS "group", COUNT(r.id) AS count
-       FROM categories c LEFT JOIN resources r ON r.category_id=c.id AND r.status='published'
-      GROUP BY c.id ORDER BY c.sort_order`,
-  )).map((c) => ({ ...c, count: Number(c.count) }));
-  const programmes = await listProgrammes();
-  const faqs = await all<{ id: string; question: string; answer: string }>(
-    `SELECT id, question, answer FROM faqs WHERE published=1 ORDER BY sort_order LIMIT 6`,
-  );
-  const announcements = await all<{ id: string; title: string; body: string; tone: string }>(
-    `SELECT id, title, body, tone FROM announcements WHERE active=1 ORDER BY created_at DESC LIMIT 2`,
-  );
+/**
+ * Everything the home page actually renders, in three queries.
+ *
+ * It previously fetched six separate resource lists, the whole university
+ * table, every category and programme, FAQs and announcements — about 20
+ * queries and 12 full catalogue scans per render — and then rendered only the
+ * featured universities. Nothing else was used, so it is not fetched.
+ */
+export async function getHomePage() {
+  const [settings, featured, ignouSubjects] = await Promise.all([
+    all<{ key: string; value: string }>(
+      `SELECT key, value FROM site_settings WHERE key IN ('home_headline', 'home_subhead')`,
+    ),
+    listUniversities({ limit: 8 }),
+    getUniversityTopSubjects("ignou", 5),
+  ]);
 
   return {
-    stats: {
-      universities: Number(stats?.universities ?? 0),
-      resources: Number(stats?.resources ?? 0),
-      subjects: Number(stats?.subjects ?? 0),
-      downloads: Number(stats?.downloads ?? 0),
-    },
+    settings: Object.fromEntries(settings.map((row) => [row.key, row.value])) as Record<string, string>,
     featured,
-    latest,
-    trending,
-    popularPyqs,
-    popularNotes,
-    recentSyllabus,
-    categories,
-    programmes,
-    faqs,
-    announcements,
+    ignouSubjects,
   };
+}
+
+/** Top subjects by published file count, one bounded query instead of the full list. */
+export async function getTopSubjects(limit = 8) {
+  const rows = await all<{
+    id: string;
+    slug: string;
+    name: string;
+    code: string | null;
+    semester: number;
+    universityShort: string;
+    resourceCount: number;
+  }>(
+    `SELECT s.id, s.slug, s.name, s.code, s.semester, u.short_name AS universityShort,
+            COUNT(r.id) AS resourceCount
+       FROM subjects s
+       JOIN universities u ON u.id = s.university_id
+       LEFT JOIN resources r ON r.subject_id = s.id AND r.status = 'published' AND r.is_sample = 0
+      WHERE s.status = 'published' AND s.is_sample = 0
+      GROUP BY s.id
+     HAVING COUNT(r.id) > 0
+      ORDER BY resourceCount DESC, s.name
+      LIMIT ?`,
+    [Math.min(Math.max(Math.trunc(limit), 1), 24)],
+  );
+  return rows.map((row) => ({ ...row, resourceCount: Number(row.resourceCount) }));
 }
 
 /* ------------------------------------------------------------------ search */
@@ -927,6 +976,21 @@ export async function searchSite(rawQuery: string, options: { page?: number } = 
   const raw = rawQuery.trim().slice(0, 120);
   const parsed = parseSearchQuery(raw);
   let tokens = [...parsed.tokens];
+  const page = Math.min(Math.max(options.page ?? 1, 1), 40);
+
+  // Nothing left to match (for example a query of "???"). Return before any
+  // database read instead of scanning the catalogue for an empty LIKE.
+  if (tokens.length === 0 && !parsed.semester && !parsed.group) {
+    return {
+      raw,
+      parsed: { ...parsed, university: undefined, branch: undefined },
+      resources: { items: [] as ResourceListItem[], total: 0, page, pageSize: 12, pages: 1 },
+      subjects: [],
+      universities: [],
+      programmes: [],
+      fuzzyTerm: undefined,
+    };
+  }
 
   const universities = await all<{ id: string; slug: string; name: string; shortName: string; aliases: string | null }>(
     `SELECT id, slug, name, short_name AS shortName, aliases FROM universities WHERE status='published'`,
@@ -978,14 +1042,29 @@ export async function searchSite(rawQuery: string, options: { page?: number } = 
     }
   }
 
+  const textQuery = tokens.join(" ");
+  // A query of pure punctuation leaves nothing to match. Returning here avoids
+  // a full catalogue scan (and its COUNT) for a meaningless search.
+  if (!textQuery && !university && !branch && !parsed.semester && !parsed.group && !categoryMatch) {
+    return {
+      raw,
+      parsed: { ...parsed, university, branch },
+      resources: { items: [] as ResourceListItem[], total: 0, page, pageSize: 12, pages: 1 },
+      subjects: [],
+      universities: [],
+      programmes: [],
+      fuzzyTerm: undefined,
+    };
+  }
+
   const filters: ResourceFilters = {
-    q: tokens.join(" "),
+    q: textQuery,
     university: university?.slug,
     branch: branch?.slug,
     semester: parsed.semester ? String(parsed.semester) : undefined,
     group: parsed.group,
     category: categoryMatch?.slug,
-    page: options.page ?? 1,
+    page,
     pageSize: 12,
     sort: "recent",
   };
@@ -1007,8 +1086,6 @@ export async function searchSite(rawQuery: string, options: { page?: number } = 
       results = await listResources({ ...filters, q: best.name });
     }
   }
-
-  const textQuery = tokens.join(" ");
 
   const subjectResults = textQuery
     ? (await all<{
