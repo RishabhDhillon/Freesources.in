@@ -51,11 +51,11 @@ export default function CatalogueItemCard({
 
   if (variant === "row") {
     return (
-      <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <li className="flex flex-col gap-3 px-4 py-3.5 transition hover:bg-surface-2/40 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-mint text-primary">
-              <Icon size={13} />
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-mint text-primary">
+              <Icon size={14} />
             </span>
             <p className="text-sm font-medium">{item.title}</p>
             <span className="chip">{item.typeLabel}</span>
@@ -70,18 +70,18 @@ export default function CatalogueItemCard({
   }
 
   return (
-    <article className="card flex flex-col p-4">
-      <div className="flex items-start gap-2.5">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-mint text-primary">
-          <Icon size={16} />
+    <article className="card card-hover flex flex-col p-4">
+      <div className="flex items-start gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-mint text-primary">
+          <Icon size={17} />
         </span>
         <div className="min-w-0">
-          <p className="text-[0.66rem] font-semibold uppercase tracking-wide text-primary">{item.typeLabel}</p>
+          <p className="text-[0.64rem] font-bold uppercase tracking-[0.1em] text-primary">{item.typeLabel}</p>
           <h3 className="mt-0.5 text-sm font-medium leading-snug">{item.title}</h3>
         </div>
       </div>
 
-      <div className="mt-3">{actions}</div>
+      <div className="mt-auto pt-3">{actions}</div>
     </article>
   );
 }

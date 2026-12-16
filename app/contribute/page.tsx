@@ -33,8 +33,8 @@ export default async function ContributePage({ searchParams }: { searchParams: P
         <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
           <div className="card p-5 sm:p-7">
             <div className="mb-6 flex items-center gap-3 border-b border-line pb-5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-mint text-primary">
-                <Upload size={17} />
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-mint text-primary">
+                <Upload size={18} />
               </span>
               <div>
                 <p className="text-sm font-semibold">New submission</p>

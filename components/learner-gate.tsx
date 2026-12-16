@@ -96,12 +96,12 @@ export default function LearnerGate() {
   if (isAdmin || !target) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-ink/40 p-4 backdrop-blur-sm sm:items-center">
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-ink/45 p-4 backdrop-blur-sm sm:items-center">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="learner-gate-title"
-        className="w-full max-w-sm rounded-2xl border border-line bg-surface p-5 shadow-2xl"
+        className="sheet-in w-full max-w-sm rounded-3xl border border-line bg-surface p-5 shadow-2xl sm:rounded-2xl sm:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -134,7 +134,7 @@ export default function LearnerGate() {
             autoFocus
             maxLength={60}
             required
-            className="input h-10 w-full text-sm"
+            className="input h-11 w-full text-sm"
           />
 
           <label className="flex items-start gap-2 text-xs text-muted">
@@ -154,7 +154,7 @@ export default function LearnerGate() {
 
           {error && <p className="rounded-lg bg-danger/10 px-2.5 py-2 text-[0.72rem] text-danger">{error}</p>}
 
-          <button type="submit" disabled={busy || name.trim().length < 2} className="btn btn-primary w-full">
+          <button type="submit" disabled={busy || name.trim().length < 2} className="btn btn-primary min-h-11 w-full">
             {busy ? <Loader2 size={14} className="animate-spin" /> : null}
             Continue to the PDF
           </button>

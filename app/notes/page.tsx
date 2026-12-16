@@ -58,15 +58,15 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
           Unit-wise notes, revision sheets and important questions, listed against the official syllabus units of each
           subject.
         </p>
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {noteSubjects.map((subject) => (
             <li key={subject.slug}>
               <Link
                 href={`/notes/${subject.slug}`}
-                className="block rounded-xl border border-line bg-surface px-3 py-2.5 text-sm transition hover:border-primary/40 hover:text-primary"
+                className="card card-hover group block px-4 py-3.5"
               >
-                <span className="font-medium">{subject.name}</span>
-                <span className="mt-0.5 block text-[0.68rem] text-muted">
+                <span className="text-sm font-semibold transition group-hover:text-primary">{subject.name}</span>
+                <span className="mt-1 block text-[0.7rem] text-muted">
                   {subject.code ?? "—"}
                   {subject.semester ? ` · Semester ${subject.semester}` : ""}
                 </span>

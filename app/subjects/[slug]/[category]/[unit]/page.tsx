@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
+import Breadcrumbs from "@/components/breadcrumbs";
 import CatalogueItemCard from "@/components/catalogue-item-card";
 import EmptyState from "@/components/empty-state";
 import { getCategoryCatalogue, getCategoryUnitCatalogue, isCatalogueSection, type CatalogueSection } from "@/lib/catalogue";
@@ -67,9 +68,18 @@ export default async function CategoryUnitPage({
 
   return (
     <>
-      <div className="border-b border-line bg-surface/60">
-        <div className="mx-auto max-w-5xl px-4 py-7 sm:px-6 lg:px-8">
-          <h1 className="mt-3 text-[1.7rem] leading-tight sm:text-[2.05rem]">{heading}</h1>
+      <div className="relative overflow-hidden border-b border-line bg-surface/70">
+        <div className="bg-grid-paper pointer-events-none absolute inset-0 opacity-45 [mask-image:linear-gradient(to_bottom,black,transparent_92%)]" />
+        <div className="relative mx-auto max-w-5xl px-4 pb-8 pt-6 sm:px-6 lg:px-8">
+          <Breadcrumbs
+            items={[
+              { href: "/", label: "Home" },
+              { href: `/subjects/${subject.slug}`, label: subject.name },
+              { href: `/subjects/${subject.slug}/${category}`, label },
+              { label: showingAll ? "All units" : `Unit ${parsed}` },
+            ]}
+          />
+          <h1 className="mt-4 text-[1.7rem] leading-tight sm:text-[2.05rem]">{heading}</h1>
           <p className="mt-1 text-sm text-muted">
             {subject.name}
             {subject.code ? ` (${subject.code})` : ""} · Semester {subject.semester} · {label} · {items.length} file
@@ -80,14 +90,12 @@ export default async function CategoryUnitPage({
 
       <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Link href={`/subjects/${subject.slug}/${category}`} className="btn btn-ghost btn-sm">
-            <ArrowLeft size={12} /> Units
+          <Link href={`/subjects/${subject.slug}/${category}`} className="chip-tab shrink-0">
+            <ArrowLeft size={13} /> Units
           </Link>
           <Link
             href={`/subjects/${subject.slug}/${category}/all`}
-            className={`rounded-lg border px-2.5 py-1 text-[0.7rem] transition ${
-              showingAll ? "border-primary bg-mint text-primary" : "border-line bg-surface text-muted hover:border-primary/40"
-            }`}
+            className={`chip-tab shrink-0 ${showingAll ? "chip-tab-active" : ""}`}
           >
             All units
           </Link>
@@ -97,11 +105,7 @@ export default async function CategoryUnitPage({
               <Link
                 key={entry.unitNo}
                 href={`/subjects/${subject.slug}/${category}/${entry.unitNo}`}
-                className={`rounded-lg border px-2.5 py-1 text-[0.7rem] transition ${
-                  entry.unitNo === parsed
-                    ? "border-primary bg-mint text-primary"
-                    : "border-line bg-surface text-muted hover:border-primary/40"
-                }`}
+                className={`chip-tab shrink-0 ${entry.unitNo === parsed ? "chip-tab-active" : ""}`}
               >
                 Unit {entry.unitNo}
               </Link>

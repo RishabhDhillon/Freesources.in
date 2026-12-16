@@ -24,7 +24,11 @@ export default async function UniversitiesPage({ searchParams }: { searchParams:
 
   return (
     <>
-      <PageHeader eyebrow="University directory" title="Find your university" />
+      <PageHeader
+        eyebrow="University directory"
+        title="Find your university"
+        description="Each university shelf follows its real academic structure: programme, branch, year and subject. Pick yours, then open the semester you are studying."
+      />
 
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
         {universities.length === 0 ? (

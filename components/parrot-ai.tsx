@@ -331,7 +331,7 @@ export default function ParrotAI() {
         aria-expanded={open}
         aria-controls="parrot-panel"
         aria-label={open ? "Close Parrot AI" : "Open Parrot AI study helper"}
-        className="fixed bottom-5 right-4 z-50 inline-flex items-center gap-2 rounded-full bg-primary px-4 py-3 text-sm font-medium text-on-primary shadow-lg transition hover:bg-primary-hover"
+        className="fixed bottom-[calc(5.4rem+env(safe-area-inset-bottom))] right-4 z-40 inline-flex min-h-12 items-center gap-2 rounded-full bg-primary px-4 py-3 text-sm font-semibold text-on-primary shadow-[var(--shadow-lg)] transition hover:bg-primary-hover active:translate-y-px lg:bottom-6 lg:z-50"
       >
         {open ? <X size={17} /> : <Bird size={17} />}
         <span>Parrot AI</span>
@@ -342,7 +342,7 @@ export default function ParrotAI() {
           id="parrot-panel"
           role="dialog"
           aria-label="Parrot AI study helper"
-          className="fixed bottom-20 right-4 z-50 flex max-h-[min(40rem,calc(100vh-7rem))] w-[calc(100vw-2rem)] max-w-md flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl"
+          className="sheet-in fixed bottom-[calc(9.5rem+env(safe-area-inset-bottom))] right-4 z-40 flex max-h-[min(40rem,calc(100dvh-13rem))] w-[calc(100vw-2rem)] max-w-md flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-[var(--shadow-lg)] lg:bottom-20 lg:z-50 lg:max-h-[min(40rem,calc(100dvh-7rem))]"
         >
           <header className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
             <div className="flex items-center gap-2.5">

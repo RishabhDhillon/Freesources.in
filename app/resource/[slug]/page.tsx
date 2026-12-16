@@ -15,6 +15,7 @@ import {
 
 import AskParrotButton from "@/components/ask-parrot-button";
 import BookmarkButton from "@/components/bookmark-button";
+import Breadcrumbs from "@/components/breadcrumbs";
 import ResourceCard from "@/components/resource-card";
 import { getCurrentUser } from "@/lib/auth";
 import { isAutomatedClient } from "@/lib/bots";
@@ -94,8 +95,17 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
 
-      <div className="border-b border-line bg-surface/60">
-        <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
+      <div className="relative overflow-hidden border-b border-line bg-surface/70">
+        <div className="bg-grid-paper pointer-events-none absolute inset-0 opacity-45 [mask-image:linear-gradient(to_bottom,black,transparent_92%)]" />
+        <div className="relative mx-auto max-w-7xl px-4 pb-7 pt-6 sm:px-6 lg:px-8">
+          <Breadcrumbs
+            items={[
+              { href: "/", label: "Home" },
+              { href: "/resources", label: "Resources" },
+              { href: `/subjects/${resource.subjectSlug}`, label: resource.subjectName },
+              { label: resource.title },
+            ]}
+          />
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <span className="chip border-transparent bg-mint text-primary">{resource.categoryName}</span>
             {resource.session && <span className="chip">{resource.session}</span>}
@@ -107,7 +117,7 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
             )}
           </div>
 
-          <h1 className="mt-3 max-w-4xl text-[1.75rem] leading-[1.2] sm:text-[2.25rem]">{resource.title}</h1>
+          <h1 className="mt-3 max-w-4xl text-[1.75rem] leading-[1.15] sm:text-[2.3rem]">{resource.title}</h1>
 
           {resource.description && (
             <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">{resource.description}</p>

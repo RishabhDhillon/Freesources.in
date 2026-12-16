@@ -11,6 +11,12 @@ type Suggestion = {
   href: string;
 };
 
+const TYPE_STYLE: Record<string, string> = {
+  University: "bg-accent-soft text-accent-ink",
+  Subject: "bg-mint text-primary",
+  Resource: "bg-surface-2 text-ink-soft",
+};
+
 export default function SearchBar({
   variant = "hero",
   defaultValue = "",
@@ -99,18 +105,20 @@ export default function SearchBar({
   const isHero = variant === "hero";
 
   return (
-    <div ref={boxRef} className={`relative ${isHero ? "w-full" : "w-full"}`}>
+    <div ref={boxRef} className="relative w-full">
       <form
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
           submit(value);
         }}
-        className={`flex items-center gap-2 rounded-full border bg-surface pl-4 pr-1.5 transition ${
-          isHero ? "border-line/90 py-1.5 shadow-[0_18px_50px_-32px_rgba(9,42,32,0.55)]" : "border-line py-1"
+        className={`flex items-center bg-surface transition duration-200 focus-within:border-primary/60 focus-within:shadow-[0_0_0_4px_color-mix(in_srgb,var(--primary)_12%,transparent),var(--shadow-md)] ${
+          isHero
+            ? "gap-2 rounded-2xl border border-line-strong p-1.5 pl-4 shadow-[var(--shadow-md)]"
+            : "gap-1.5 rounded-xl border border-line p-1 pl-3"
         }`}
       >
-        <Search size={isHero ? 19 : 16} className="shrink-0 text-muted" aria-hidden="true" />
+        <Search size={isHero ? 19 : 15} className="shrink-0 text-muted" aria-hidden="true" />
         <input
           type="search"
           value={value}
@@ -120,7 +128,7 @@ export default function SearchBar({
           placeholder={placeholder}
           aria-label="Search the resource library"
           autoFocus={autoFocus}
-          className={`min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted/80 ${
+          className={`min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted/80 [&::-webkit-search-cancel-button]:hidden ${
             isHero ? "py-2.5 text-[0.95rem]" : "py-1.5 text-sm"
           }`}
         />
@@ -132,7 +140,7 @@ export default function SearchBar({
               setItems([]);
               setOpen(false);
             }}
-            className="rounded-full p-1 text-muted hover:text-ink"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink"
             aria-label="Clear search"
           >
             <X size={15} />
@@ -140,17 +148,18 @@ export default function SearchBar({
         )}
         <button
           type="submit"
-          className={`btn btn-primary shrink-0 ${isHero ? "px-5 py-2.5" : "btn-sm px-3"}`}
+          className={`btn btn-primary shrink-0 ${isHero ? "min-h-[2.75rem] rounded-xl px-5" : "btn-sm px-3"}`}
         >
-          Search
+          <span className={isHero ? "hidden sm:inline" : "hidden sm:inline"}>Search</span>
+          <span className={isHero ? "sm:hidden" : "sm:hidden"}>Go</span>
         </button>
       </form>
 
       {open && (items.length > 0 || (!loading && value.trim().length >= 2)) && (
-        <div className="absolute z-40 mt-2 w-full overflow-hidden rounded-2xl border border-line bg-surface shadow-xl shadow-black/10">
+        <div className="absolute z-40 mt-2 w-full overflow-hidden rounded-2xl border border-line bg-surface shadow-[var(--shadow-lg)]">
           {items.length === 0 ? (
             <p className="px-4 py-5 text-sm text-muted">
-              No matches yet. Try a subject code like <span className="font-medium text-ink">BCS301</span>.
+              No matches yet. Try a subject code like <span className="font-semibold text-ink">BCS301</span>.
             </p>
           ) : (
             <ul className="max-h-[22rem] overflow-y-auto py-1.5">
@@ -160,14 +169,18 @@ export default function SearchBar({
                     type="button"
                     onMouseEnter={() => setActive(index)}
                     onClick={() => router.push(item.href)}
-                    className={`flex w-full items-start gap-3 px-4 py-2.5 text-left transition ${
-                      active === index ? "bg-mint" : "hover:bg-surface-2"
+                    className={`flex w-full items-center gap-3 px-3 py-2.5 text-left transition ${
+                      active === index ? "bg-mint/70" : "hover:bg-surface-2"
                     }`}
                   >
-                    <span className="mt-0.5 rounded-md border border-line bg-paper px-1.5 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wide text-muted">
+                    <span
+                      className={`shrink-0 rounded-md px-2 py-0.5 text-[0.6rem] font-bold uppercase tracking-wide ${
+                        TYPE_STYLE[item.type] ?? "bg-surface-2 text-ink-soft"
+                      }`}
+                    >
                       {item.type}
                     </span>
-                    <span className="min-w-0">
+                    <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-ink">{item.label}</span>
                       <span className="block truncate text-xs text-muted">{item.sublabel}</span>
                     </span>
@@ -176,7 +189,7 @@ export default function SearchBar({
               ))}
             </ul>
           )}
-          <div className="border-t border-line bg-paper/60 px-4 py-2 text-[0.68rem] text-muted">
+          <div className="border-t border-line bg-paper/70 px-4 py-2 text-[0.68rem] text-muted">
             Press Enter to see all results
           </div>
         </div>

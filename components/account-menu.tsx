@@ -42,25 +42,28 @@ export default function AccountMenu({ name, role }: { name: string; role: "stude
         onClick={() => setOpen((current) => !current)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1.5 text-xs font-medium hover:border-primary/40"
+        className="inline-flex h-9 items-center gap-1.5 rounded-[0.65rem] border border-line-strong bg-surface px-2 py-1.5 text-xs font-semibold text-ink shadow-sm transition hover:border-primary/40"
       >
-        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-mint text-[0.7rem] font-semibold text-primary">
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-mint text-[0.68rem] font-bold text-primary">
           {name.slice(0, 1).toUpperCase()}
         </span>
         <span className="hidden max-w-[8rem] truncate sm:inline">{name}</span>
-        <ChevronDown size={13} className="text-muted" />
+        <ChevronDown size={13} className={`text-muted transition ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-50 mt-2 w-52 overflow-hidden rounded-xl border border-line bg-surface p-1.5 shadow-xl"
+          className="absolute right-0 z-50 mt-2 w-56 overflow-hidden rounded-xl border border-line bg-surface p-1.5 shadow-xl"
         >
+          <p className="px-3 pb-1.5 pt-1 text-[0.64rem] font-semibold uppercase tracking-[0.12em] text-muted">
+            {role === "admin" ? "Admin account" : "Student account"}
+          </p>
           {role === "admin" && (
             <Link
               href="/admin"
               role="menuitem"
-              className="block rounded-lg px-3 py-2 text-xs font-medium text-primary hover:bg-surface-2"
+              className="block rounded-lg px-3 py-2 text-xs font-semibold text-primary hover:bg-surface-2"
             >
               Admin dashboard
             </Link>
@@ -70,13 +73,17 @@ export default function AccountMenu({ name, role }: { name: string; role: "stude
               key={link.href}
               href={link.href}
               role="menuitem"
-              className="block rounded-lg px-3 py-2 text-xs hover:bg-surface-2"
+              className="block rounded-lg px-3 py-2 text-xs text-ink-soft hover:bg-surface-2 hover:text-ink"
             >
               {link.label}
             </Link>
           ))}
           <form action="/api/auth/logout" method="post" className="mt-1 border-t border-line pt-1">
-            <button type="submit" role="menuitem" className="w-full rounded-lg px-3 py-2 text-left text-xs text-muted hover:bg-surface-2 hover:text-ink">
+            <button
+              type="submit"
+              role="menuitem"
+              className="w-full rounded-lg px-3 py-2 text-left text-xs text-muted hover:bg-surface-2 hover:text-danger"
+            >
               Log out
             </button>
           </form>

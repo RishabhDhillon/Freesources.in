@@ -50,7 +50,7 @@ export default async function ProfilePage() {
     <div className="mx-auto max-w-3xl px-4 py-12">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-mint text-lg font-semibold text-primary">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-forest font-display text-xl font-semibold text-forest-ink shadow-sm">
             {displayName.slice(0, 1).toUpperCase()}
           </span>
           <div>

@@ -42,11 +42,12 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 
     return (
       <>
-        <section className="border-b border-line bg-surface/60">
-          <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:px-6">
-            <p className="eyebrow">Search</p>
-            <h1 className="mt-2 text-[2rem] sm:text-[2.6rem]">Find the exact paper, note or syllabus</h1>
-            <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-muted">
+        <section className="relative overflow-hidden border-b border-line bg-surface/70">
+          <div className="bg-grid-paper pointer-events-none absolute inset-0 opacity-45 [mask-image:linear-gradient(to_bottom,black,transparent_88%)]" />
+          <div className="relative mx-auto max-w-3xl px-4 py-14 text-center sm:px-6 sm:py-20">
+            <p className="eyebrow eyebrow-plain">Search</p>
+            <h1 className="mt-3 text-[2rem] leading-[1.1] sm:text-[2.7rem]">Find the exact paper, note or syllabus</h1>
+            <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-muted sm:text-[0.95rem]">
               Search by university, course, branch, subject name or subject code. “DTU CSE 3rd sem” and “BCS301”
               both work.
             </p>
@@ -58,8 +59,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           </div>
         </section>
 
-        <div className="mx-auto grid max-w-5xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-2">
-          <div>
+        <div className="container-page grid max-w-5xl gap-6 py-10 md:grid-cols-2">
+          <div className="card p-5">
             <h2 className="text-lg">Popular searches</h2>
             {trending.length === 0 ? (
               <p className="mt-2 text-sm text-muted">
@@ -84,7 +85,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             )}
           </div>
 
-          <div>
+          <div className="card p-5">
             <h2 className="text-lg">Subjects with material</h2>
             {subjects.length === 0 ? (
               <p className="mt-2 text-sm text-muted">No subjects have published files yet.</p>
@@ -135,8 +136,9 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <section className="border-b border-line bg-surface/60">
-        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <section className="relative overflow-hidden border-b border-line bg-surface/70">
+        <div className="bg-grid-paper pointer-events-none absolute inset-0 opacity-45 [mask-image:linear-gradient(to_bottom,black,transparent_92%)]" />
+        <div className="relative mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
           <p className="eyebrow">Search results</p>
           <h1 className="mt-2 text-[1.8rem] leading-tight sm:text-[2.3rem]">
             “{results.raw}”

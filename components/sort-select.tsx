@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowUpDown } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 const OPTIONS = [
@@ -24,11 +25,12 @@ export default function SortSelect() {
 
   return (
     <label className="inline-flex items-center gap-2 text-xs text-muted">
-      <span className="hidden sm:inline">Sort</span>
+      <ArrowUpDown size={14} aria-hidden="true" />
+      <span className="sr-only sm:not-sr-only">Sort</span>
       <select
         value={current}
         onChange={(event) => change(event.target.value)}
-        className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-ink"
+        className="h-10 rounded-xl border border-line bg-surface pl-3 pr-8 text-xs font-medium text-ink shadow-sm transition hover:border-primary/40"
       >
         {OPTIONS.map((option) => (
           <option key={option.value} value={option.value}>

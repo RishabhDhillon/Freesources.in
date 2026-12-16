@@ -45,7 +45,7 @@ const MIN_PANEL = 26;
 const MAX_PANEL = 48;
 
 const BUTTON =
-  "inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2 text-[0.72rem] font-medium text-ink transition hover:border-primary/40 hover:text-primary disabled:opacity-40";
+  "inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-ink shadow-sm transition hover:border-primary/40 hover:bg-surface-2 hover:text-primary active:translate-y-px disabled:opacity-40";
 
 export default function PdfReader({
   fileId,
@@ -353,18 +353,18 @@ export default function PdfReader({
       className="flex h-dvh w-full flex-col overflow-hidden bg-paper"
       style={{ "--panel-w": `${panelWidth}%` } as React.CSSProperties}
     >
-      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-surface px-3 py-2">
+      <header className="relative z-10 flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-line bg-surface/95 px-3 py-2.5 backdrop-blur">
         <Link
           href={backHref ?? `/resource/${resourceSlug}`}
-          className="inline-flex shrink-0 items-center gap-1 text-[0.72rem] text-muted transition hover:text-primary"
+          className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted transition hover:bg-surface-2 hover:text-primary"
         >
-          <ArrowLeft size={14} />
+          <ArrowLeft size={15} />
           <span className="hidden sm:inline">{backLabel}</span>
         </Link>
 
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-40">
           <p className="truncate text-sm font-semibold leading-tight">{title}</p>
-          <p className="truncate text-[0.66rem] text-muted">
+          <p className="truncate text-[0.68rem] text-muted">
             {subjectCode ? `${subjectCode} · ` : ""}
             {subjectName} · Semester {semester}
             {unitNo ? ` · Unit ${unitNo}` : ""} · {categoryName}
@@ -383,7 +383,7 @@ export default function PdfReader({
               max={total ?? undefined}
               value={page}
               onChange={(event) => goTo(Number(event.target.value) || 1)}
-              className="input h-8 w-14 px-2 py-0 text-center text-[0.72rem]"
+              className="input h-9 w-14 !min-h-0 px-2 py-0 text-center text-xs"
             />
             <span className="text-muted">/ {total ?? "…"}</span>
           </div>
@@ -419,14 +419,14 @@ export default function PdfReader({
           </button>
           <button
             type="button"
-            className={`${BUTTON} ${fit === "width" ? "border-primary/50 text-primary" : ""}`}
+            className={`${BUTTON} max-sm:hidden ${fit === "width" ? "border-primary/50 text-primary" : ""}`}
             onClick={() => setFit("width")}
           >
             Fit width
           </button>
           <button
             type="button"
-            className={`${BUTTON} ${fit === "none" ? "border-primary/50 text-primary" : ""}`}
+            className={`${BUTTON} max-sm:hidden ${fit === "none" ? "border-primary/50 text-primary" : ""}`}
             onClick={() => setFit("none")}
           >
             Actual
@@ -437,16 +437,16 @@ export default function PdfReader({
           </button>
           <a
             href={fileUrl}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-2.5 text-[0.72rem] font-medium text-on-primary transition hover:bg-primary-hover"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary shadow-sm transition hover:bg-primary-hover active:translate-y-px"
           >
-            <Download size={13} /> Download PDF
+            <Download size={14} /> <span className="hidden sm:inline">Download PDF</span><span className="sm:hidden">PDF</span>
           </a>
         </div>
       </header>
 
       <div ref={layoutRef} className="relative flex min-h-0 flex-1">
         <div ref={viewerRef} className="min-w-0 flex-1 overflow-hidden bg-surface">
-          <div ref={scrollerRef} className="h-full overflow-auto bg-surface-2 p-4">
+          <div ref={scrollerRef} className="h-full overflow-auto bg-surface-2 p-3 sm:p-5">
             {loading && (
               <p className="flex items-center justify-center gap-2 py-16 text-xs text-muted">
                 <Loader2 size={14} className="animate-spin" /> Opening {fileName}…
@@ -462,7 +462,7 @@ export default function PdfReader({
               </div>
             )}
             <div className="relative mx-auto w-fit" onMouseUp={captureSelection} onTouchEnd={captureSelection}>
-              <canvas ref={canvasRef} className="block rounded-sm bg-white shadow" />
+              <canvas ref={canvasRef} className="block rounded-md bg-white shadow-[0_14px_40px_-24px_rgba(0,0,0,0.4)] ring-1 ring-black/5" />
               <div
                 id="pdf-text-layer"
                 ref={textRef}

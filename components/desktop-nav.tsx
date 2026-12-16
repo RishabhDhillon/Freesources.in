@@ -9,7 +9,6 @@ const LINKS = [
   { href: "/pyqs", label: "PYQs" },
   { href: "/notes", label: "Notes" },
   { href: "/syllabus", label: "Syllabus" },
-  { href: "/learners", label: "Our Learners" },
 ];
 
 export default function DesktopNav() {
@@ -23,8 +22,11 @@ export default function DesktopNav() {
           <Link
             key={link.href}
             href={link.href}
-            className={`rounded-full px-3 py-2 text-[0.82rem] font-medium transition ${
-              active ? "bg-mint text-ink" : "text-muted hover:bg-surface-2 hover:text-ink"
+            aria-current={active ? "page" : undefined}
+            className={`relative rounded-lg px-3 py-2 text-[0.84rem] font-medium transition-colors duration-150 ${
+              active
+                ? "bg-mint text-primary"
+                : "text-ink-soft hover:bg-surface-2 hover:text-ink"
             }`}
           >
             {link.label}

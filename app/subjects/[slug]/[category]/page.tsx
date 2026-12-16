@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, Layers } from "lucide-react";
 
+import Breadcrumbs from "@/components/breadcrumbs";
 import CatalogueItemCard from "@/components/catalogue-item-card";
 import EmptyState from "@/components/empty-state";
 import { getCategoryCatalogue, isCatalogueSection, SECTION_LABELS, type CatalogueSection } from "@/lib/catalogue";
@@ -53,9 +54,17 @@ export default async function SubjectCategoryPage({
 
   return (
     <>
-      <div className="border-b border-line bg-surface/60">
-        <div className="mx-auto max-w-5xl px-4 py-7 sm:px-6 lg:px-8">
-          <h1 className="mt-3 text-[1.8rem] leading-tight sm:text-[2.2rem]">{label}</h1>
+      <div className="relative overflow-hidden border-b border-line bg-surface/70">
+        <div className="bg-grid-paper pointer-events-none absolute inset-0 opacity-45 [mask-image:linear-gradient(to_bottom,black,transparent_92%)]" />
+        <div className="relative mx-auto max-w-5xl px-4 pb-8 pt-6 sm:px-6 lg:px-8">
+          <Breadcrumbs
+            items={[
+              { href: "/", label: "Home" },
+              { href: `/subjects/${subject.slug}`, label: subject.name },
+              { label },
+            ]}
+          />
+          <h1 className="mt-4 text-[1.8rem] leading-tight sm:text-[2.2rem]">{label}</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted">{blurb}</p>
           <p className="mt-2 flex flex-wrap items-center gap-2 text-[0.72rem] text-muted">
             <span className="chip">
@@ -72,17 +81,15 @@ export default async function SubjectCategoryPage({
 
       <div className="mx-auto max-w-5xl space-y-7 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex gap-1.5 overflow-x-auto pb-1 hide-scrollbar">
-          <Link href={`/subjects/${subject.slug}`} className="chip shrink-0 !px-3 !py-1.5">
-            <ArrowLeft size={12} /> All categories
+          <Link href={`/subjects/${subject.slug}`} className="chip-tab shrink-0">
+            <ArrowLeft size={13} /> All categories
           </Link>
           {visibleCategories.map((entry) => (
             <Link
               key={entry.section}
               href={`/subjects/${subject.slug}/${entry.section}`}
-              className={`chip shrink-0 !px-3 !py-1.5 ${
-                entry.section === (category as CatalogueSection)
-                  ? "border-transparent bg-primary text-on-primary"
-                  : ""
+              className={`chip-tab shrink-0 ${
+                entry.section === (category as CatalogueSection) ? "chip-tab-active" : ""
               }`}
             >
               {SECTION_LABELS[entry.section]}

@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, MapPin } from "lucide-react";
+import { ArrowRight, Check, MapPin } from "lucide-react";
 
+import Breadcrumbs from "@/components/breadcrumbs";
 import EmptyState from "@/components/empty-state";
 import { first, type SearchParams } from "@/lib/params";
 import { getUniversity } from "@/lib/queries";
+import { universityLogo } from "@/lib/university-logos";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
@@ -65,43 +67,63 @@ export default async function UniversityPage({
       ? visibleSubjects.filter((item) => YEAR_SEMESTERS[selectedYear].includes(item.semester))
       : visibleSubjects;
 
+  const logo = university.logoUrl || universityLogo(university.slug);
 
   return (
     <>
-      <div className="border-b border-line bg-surface/60">
-        <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
-          <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h1 className="text-[1.9rem] leading-tight sm:text-[2.35rem]">{university.name}</h1>
-              <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-                <span className="inline-flex items-center gap-1">
-                  <MapPin size={12} /> {university.city ? `${university.city}, ` : ""}
-                  {university.state}
+      <div className="relative overflow-hidden border-b border-line bg-surface/70">
+        <div className="bg-grid-paper pointer-events-none absolute inset-0 opacity-45 [mask-image:linear-gradient(to_bottom,black,transparent_92%)]" />
+        <div className="relative mx-auto max-w-5xl px-4 pb-8 pt-6 sm:px-6 lg:px-8">
+          <Breadcrumbs
+            items={[
+              { href: "/", label: "Home" },
+              { href: "/universities", label: "Universities" },
+              { label: university.shortName },
+            ]}
+          />
+          <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex items-start gap-4">
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-white p-2 shadow-sm">
+                {logo ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- local, fixed-size logos
+                  <img src={logo} alt={`${university.shortName} logo`} className="h-full w-full object-contain" />
+                ) : (
+                  <span className="font-display text-sm font-semibold text-primary">
+                    {university.shortName.slice(0, 4)}
+                  </span>
+                )}
+              </span>
+              <div className="min-w-0">
+                <span className="inline-flex items-center rounded-md bg-mint px-1.5 py-0.5 text-[0.62rem] font-bold uppercase tracking-[0.08em] text-primary">
+                  {university.shortName}
                 </span>
-                <span>·</span>
-                <span>{university.type} university</span>
-                <span>·</span>
-                <span>{stats.subjects} subjects</span>
-                <span>·</span>
-                <span>{stats.resources} files</span>
-              </p>
+                <h1 className="mt-1.5 text-[1.9rem] leading-[1.12] sm:text-[2.35rem]">{university.name}</h1>
+                <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin size={12} /> {university.city ? `${university.city}, ` : ""}
+                    {university.state}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{university.type} university</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{stats.subjects} subjects</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{stats.resources} files</span>
+                </p>
+              </div>
             </div>
-            <Link href={`/contribute?university=${university.slug}`} className="btn btn-secondary btn-sm shrink-0">
+            <Link href={`/contribute?university=${university.slug}`} className="btn btn-secondary btn-sm shrink-0 self-start sm:self-auto">
               Contribute
             </Link>
           </div>
         </div>
       </div>
 
-      <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-5xl px-4 py-9 sm:px-6 lg:px-8">
         <section>
           {!programme ? (
             <>
-              <StepHeading
-                step={1}
-                title="Choose your programme"
-                description="Pick the degree you are studying."
-              />
+              <StepHeading step={1} title="Choose your programme" description="Pick the degree you are studying." />
 
               {programmes.length === 0 ? (
                 <div className="mt-5">
@@ -121,13 +143,13 @@ export default async function UniversityPage({
                       className="card card-hover group flex items-center justify-between gap-4 p-5"
                     >
                       <div>
-                        <p className="font-display text-lg">{item.shortName}</p>
+                        <p className="font-display text-lg font-semibold">{item.shortName}</p>
                         <p className="mt-0.5 text-xs text-muted">{item.name}</p>
                         <p className="mt-3 text-[0.72rem] text-muted">
                           {item.branchCount} streams · {item.subjectCount} subjects · {item.resourceCount} files
                         </p>
                       </div>
-                      <ArrowRight size={16} className="shrink-0 text-muted transition group-hover:text-primary" />
+                      <ArrowRight size={16} className="shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-primary" />
                     </Link>
                   ))}
                 </div>
@@ -149,13 +171,13 @@ export default async function UniversityPage({
                     className="card card-hover group flex items-center justify-between gap-4 p-4"
                   >
                     <div>
-                      <p className="text-sm font-medium">{item.name}</p>
+                      <p className="text-sm font-semibold">{item.name}</p>
                       <p className="mt-1 text-[0.72rem] text-muted">
                         {item.code ? `${item.code} · ` : ""}
                         {item.subjectCount} subjects · {item.resourceCount} files
                       </p>
                     </div>
-                    <ArrowRight size={15} className="shrink-0 text-muted transition group-hover:text-primary" />
+                    <ArrowRight size={15} className="shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-primary" />
                   </Link>
                 ))}
               </div>
@@ -167,7 +189,7 @@ export default async function UniversityPage({
                 </Link>
               </p>
             </>
-                    ) : branch && !selectedYear ? (
+          ) : branch && !selectedYear ? (
             <>
               <StepHeading
                 step={3}
@@ -183,12 +205,12 @@ export default async function UniversityPage({
                     className="card card-hover group flex items-center justify-between gap-4 p-4"
                   >
                     <div>
-                      <p className="text-sm font-medium">{yearLabel(y)}</p>
+                      <p className="text-sm font-semibold">{yearLabel(y)}</p>
                       <p className="mt-1 text-[0.72rem] text-muted">
                         Semesters {YEAR_SEMESTERS[y].join(" & ")}
                       </p>
                     </div>
-                    <ArrowRight size={15} className="shrink-0 text-muted transition group-hover:text-primary" />
+                    <ArrowRight size={15} className="shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-primary" />
                   </Link>
                 ))}
               </div>
@@ -206,7 +228,11 @@ export default async function UniversityPage({
           ) : (
             <>
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-                <h2 className="text-xl">Choose your subject</h2>
+                <StepHeading
+                  step={4}
+                  title="Choose your subject"
+                  description="Open a subject to see papers, notes, syllabus and revision sheets."
+                />
                 <p className="text-xs text-muted">
                   {programme.shortName}
                   {branch ? ` · ${branch.name}` : ""}
@@ -246,7 +272,7 @@ export default async function UniversityPage({
                       className="card card-hover group flex items-center justify-between gap-4 p-4"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium transition group-hover:text-primary">
+                        <p className="truncate text-sm font-semibold transition group-hover:text-primary">
                           {item.name}
                         </p>
                         <p className="mt-1 text-[0.72rem] text-muted">
@@ -255,7 +281,7 @@ export default async function UniversityPage({
                       </div>
                       <span className="flex shrink-0 items-center gap-2 text-xs text-muted">
                         {item.resourceCount} {item.resourceCount === 1 ? "file" : "files"}
-                        <ArrowRight size={14} />
+                        <ArrowRight size={14} className="transition group-hover:translate-x-0.5 group-hover:text-primary" />
                       </span>
                     </Link>
                   ))}
@@ -272,14 +298,14 @@ export default async function UniversityPage({
 function StepHeading({ step, title, description }: { step: number; title: string; description: string }) {
   return (
     <div className="flex items-start gap-3">
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-mint font-mono text-xs font-semibold text-primary">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-forest font-mono text-xs font-semibold text-forest-ink">
+        <Check size={14} className="hidden" aria-hidden="true" />
         {step}
       </span>
       <div>
-        <h2 className="text-xl">{title}</h2>
+        <h2 className="text-xl sm:text-[1.35rem]">{title}</h2>
         <p className="mt-1 text-xs text-muted">{description}</p>
       </div>
     </div>
   );
 }
-

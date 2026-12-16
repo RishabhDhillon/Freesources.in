@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { Search } from "lucide-react";
 
 import EmptyState from "@/components/empty-state";
 import Pagination from "@/components/pagination";
@@ -41,13 +42,13 @@ export default async function ResourceBrowser({
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="mb-6 flex gap-1.5 overflow-x-auto pb-1 hide-scrollbar">
+    <div className="container-page py-8 sm:py-10">
+      <div className="mb-7 flex gap-2 overflow-x-auto pb-1 hide-scrollbar" role="tablist" aria-label="Resource groups">
         <Link
           href={groupHref("all")}
-          className={`chip shrink-0 !px-3 !py-1.5 ${
-            activeGroup === "all" ? "border-transparent bg-primary text-on-primary" : ""
-          }`}
+          role="tab"
+          aria-selected={activeGroup === "all"}
+          className={`chip-tab shrink-0 ${activeGroup === "all" ? "chip-tab-active" : ""}`}
         >
           All files
           <span className="opacity-70">{total}</span>
@@ -58,9 +59,9 @@ export default async function ResourceBrowser({
             <Link
               key={group.slug}
               href={groupHref(group.slug)}
-              className={`chip shrink-0 !px-3 !py-1.5 ${
-                activeGroup === group.slug ? "border-transparent bg-primary text-on-primary" : ""
-              }`}
+              role="tab"
+              aria-selected={activeGroup === group.slug}
+              className={`chip-tab shrink-0 ${activeGroup === group.slug ? "chip-tab-active" : ""}`}
             >
               {group.short}
               <span className="opacity-70">{count}</span>
@@ -69,8 +70,8 @@ export default async function ResourceBrowser({
         })}
       </div>
 
-      <div className="flex flex-col gap-7 lg:flex-row">
-        <Suspense fallback={<div className="card h-24 w-full animate-pulse lg:w-64" />}>
+      <div className="flex flex-col gap-6 lg:flex-row lg:gap-8">
+        <Suspense fallback={<div className="card h-12 w-full animate-pulse lg:h-24 lg:w-72" />}>
           <ResourceFilters
             options={options}
             group={filters.group && filters.group !== "all" ? filters.group : undefined}
@@ -78,7 +79,7 @@ export default async function ResourceBrowser({
         </Suspense>
 
         <div className="min-w-0 flex-1">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted">
               <strong className="font-semibold text-ink">{total}</strong>{" "}
               {total === 1 ? "file" : "files"}
@@ -102,19 +103,19 @@ export default async function ResourceBrowser({
               actionLabel="Request this resource"
             >
               <Link href={basePath} className="btn btn-secondary btn-sm">
-                Clear filters
+                <Search size={13} /> Clear filters
               </Link>
             </EmptyState>
           ) : (
             <>
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {results.items.map((resource) => (
                   <ResourceCard key={resource.id} resource={resource} />
                 ))}
               </div>
 
               {sampleCount > 0 && (
-                <p className="mt-5 rounded-lg border border-line bg-surface px-4 py-3 text-[0.75rem] leading-relaxed text-muted">
+                <p className="mt-5 rounded-xl border border-line bg-surface px-4 py-3 text-[0.75rem] leading-relaxed text-muted">
                   {sampleCount} of these files {sampleCount === 1 ? "is a" : "are"} labelled{" "}
                   <span className="badge-sample">Sample</span> — demonstration uploads that show how the library
                   works. They are not verified university papers.

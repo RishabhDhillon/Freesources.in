@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Keep local preview screenshots free of the Next.js dev badge.
+  devIndicators: false,
   // Required by @opennextjs/cloudflare, and what the Docker/Render image used.
   output: "standalone",
   // NOTE: `better-sqlite3` is deliberately NOT listed in serverExternalPackages.

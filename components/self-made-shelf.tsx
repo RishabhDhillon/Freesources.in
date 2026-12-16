@@ -40,27 +40,29 @@ export default async function SelfMadeShelf({
   };
 
   return (
-    <section className="mx-auto max-w-7xl px-4 pb-12 sm:px-6 lg:px-8">
-      <div className="rounded-2xl border border-line bg-surface p-5">
+    <section className="container-page pb-12">
+      <div className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="eyebrow inline-flex items-center gap-1.5">
+            <p className="eyebrow eyebrow-plain inline-flex items-center gap-1.5">
               <Sparkles size={12} className="text-accent" /> Self-made library
             </p>
-            <h2 className="mt-1 text-xl">{title}</h2>
-            <p className="mt-1 max-w-2xl text-[0.78rem] leading-relaxed text-muted">{description}</p>
+            <h2 className="mt-1.5 text-xl sm:text-2xl">{title}</h2>
+            <p className="mt-1.5 max-w-2xl text-[0.8rem] leading-relaxed text-muted">{description}</p>
           </div>
-          <span className="chip">{result.total} sheet{result.total === 1 ? "" : "s"}</span>
+          <span className="chip">
+            {result.total} sheet{result.total === 1 ? "" : "s"}
+          </span>
         </div>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {result.items.map((item) => (
             <CatalogueItemCard key={item.id} item={item} />
           ))}
         </div>
 
         {result.pages > 1 && (
-          <div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-xs text-muted">
+          <div className="mt-5 flex items-center justify-between border-t border-line pt-3.5 text-xs text-muted">
             <span>
               Page {result.page} of {result.pages}
             </span>

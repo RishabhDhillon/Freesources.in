@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Download, ExternalLink, FileText, Sigma } from "lucide-react";
 
+import Breadcrumbs from "@/components/breadcrumbs";
 import EmptyState from "@/components/empty-state";
 import { formatBytes, formatDate } from "@/lib/format";
 import { getUnitCatalogue, type CatalogueItem } from "@/lib/catalogue";
@@ -89,9 +90,17 @@ export default async function SubjectUnitPage({ params }: { params: Promise<{ sl
 
   return (
     <>
-      <div className="border-b border-line bg-surface/60">
-        <div className="mx-auto max-w-5xl px-4 py-7 sm:px-6 lg:px-8">
-          <h1 className="mt-3 text-[1.8rem] leading-tight sm:text-[2.1rem]">
+      <div className="relative overflow-hidden border-b border-line bg-surface/70">
+        <div className="bg-grid-paper pointer-events-none absolute inset-0 opacity-45 [mask-image:linear-gradient(to_bottom,black,transparent_92%)]" />
+        <div className="relative mx-auto max-w-5xl px-4 pb-8 pt-6 sm:px-6 lg:px-8">
+          <Breadcrumbs
+            items={[
+              { href: "/", label: "Home" },
+              { href: `/subjects/${subject.slug}`, label: subject.name },
+              { label: `Unit ${currentUnit.unitNo}` },
+            ]}
+          />
+          <h1 className="mt-4 text-[1.8rem] leading-tight sm:text-[2.1rem]">
             Unit {currentUnit.unitNo}
             {currentUnit.title ? ` — ${currentUnit.title}` : ""}
           </h1>
@@ -105,18 +114,14 @@ export default async function SubjectUnitPage({ params }: { params: Promise<{ sl
 
       <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Link href={`/subjects/${subject.slug}`} className="btn btn-ghost btn-sm">
-            <ArrowLeft size={12} /> All units
+          <Link href={`/subjects/${subject.slug}`} className="chip-tab shrink-0">
+            <ArrowLeft size={13} /> All units
           </Link>
           {units.map((entry) => (
             <Link
               key={entry.unitNo}
               href={`/subjects/${subject.slug}/unit/${entry.unitNo}`}
-              className={`rounded-lg border px-2.5 py-1 text-[0.7rem] transition ${
-                entry.unitNo === currentUnit.unitNo
-                  ? "border-primary bg-mint text-primary"
-                  : "border-line bg-surface text-muted hover:border-primary/40"
-              }`}
+              className={`chip-tab shrink-0 ${entry.unitNo === currentUnit.unitNo ? "chip-tab-active" : ""}`}
             >
               Unit {entry.unitNo}
             </Link>

@@ -20,15 +20,16 @@ export default function SectionHeading({
     <div className={`flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between ${className}`}>
       <div>
         {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-        <h2 className="mt-1.5 text-2xl sm:text-[1.75rem]">{title}</h2>
+        <h2 className="mt-2 text-[1.65rem] leading-tight sm:text-[1.95rem]">{title}</h2>
         {description && <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">{description}</p>}
       </div>
       {href && (
         <Link
           href={href}
-          className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-primary hover:underline hover:underline-offset-4"
+          className="group inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-primary hover:underline hover:underline-offset-4"
         >
-          {linkLabel} <ArrowRight size={15} />
+          {linkLabel}
+          <ArrowRight size={15} className="transition group-hover:translate-x-0.5" />
         </Link>
       )}
     </div>

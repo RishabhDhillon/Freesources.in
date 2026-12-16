@@ -34,7 +34,7 @@ export default function GoogleSignIn({
     <a
       href={href}
       onClick={() => setLeaving(true)}
-      className="flex h-11 w-full items-center justify-center gap-2.5 rounded-full border border-line bg-white px-4 text-sm font-medium text-[#1f1f1f] transition hover:bg-[#f7f7f7]"
+      className="flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-line-strong bg-white px-4 text-sm font-semibold text-[#1f1f1f] shadow-sm transition hover:bg-[#f7f7f7] hover:shadow-md active:translate-y-px"
     >
       {leaving ? (
         <Loader2 size={17} className="animate-spin text-[#4285F4]" />

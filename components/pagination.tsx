@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
-
 export default function Pagination({
   page,
   pages,
@@ -32,14 +31,14 @@ export default function Pagination({
   for (let i = windowStart; i < windowStart + 3 && i <= pages; i += 1) numbers.push(i);
 
   return (
-    <nav className="mt-8 flex items-center justify-between gap-3" aria-label="Pagination">
+    <nav className="mt-9 flex items-center justify-between gap-2" aria-label="Pagination">
       {page > 1 ? (
         <Link href={hrefFor(page - 1)} className="btn btn-secondary btn-sm" rel="prev">
-          <ChevronLeft size={15} /> Previous
+          <ChevronLeft size={15} /> <span className="hidden sm:inline">Previous</span>
         </Link>
       ) : (
         <span className="btn btn-secondary btn-sm pointer-events-none opacity-40">
-          <ChevronLeft size={15} /> Previous
+          <ChevronLeft size={15} /> <span className="hidden sm:inline">Previous</span>
         </span>
       )}
 
@@ -49,8 +48,10 @@ export default function Pagination({
             key={n}
             href={hrefFor(n)}
             aria-current={n === page ? "page" : undefined}
-            className={`flex h-8 min-w-8 items-center justify-center rounded-full px-2 text-xs font-medium transition ${
-              n === page ? "bg-primary text-on-primary" : "text-muted hover:bg-surface-2 hover:text-ink"
+            className={`flex h-10 min-w-10 items-center justify-center rounded-xl px-2 text-xs font-semibold transition ${
+              n === page
+                ? "bg-primary text-on-primary shadow-sm"
+                : "text-muted hover:bg-surface-2 hover:text-ink"
             }`}
           >
             {n}
@@ -60,11 +61,11 @@ export default function Pagination({
 
       {page < pages ? (
         <Link href={hrefFor(page + 1)} className="btn btn-secondary btn-sm" rel="next">
-          Next <ChevronRight size={15} />
+          <span className="hidden sm:inline">Next</span> <ChevronRight size={15} />
         </Link>
       ) : (
         <span className="btn btn-secondary btn-sm pointer-events-none opacity-40">
-          Next <ChevronRight size={15} />
+          <span className="hidden sm:inline">Next</span> <ChevronRight size={15} />
         </span>
       )}
     </nav>

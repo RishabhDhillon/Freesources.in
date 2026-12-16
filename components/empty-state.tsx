@@ -17,8 +17,8 @@ export default function EmptyState({
 }) {
   return (
     <div className="card flex flex-col items-center justify-center px-6 py-14 text-center">
-      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-mint text-primary">
-        <FileQuestion size={22} />
+      <span className="relative flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/10 bg-mint text-primary">
+        <FileQuestion size={24} />
       </span>
       <h3 className="mt-4 font-display text-xl">{title}</h3>
       <p className="mt-2 max-w-md text-sm leading-relaxed text-muted">{description}</p>
